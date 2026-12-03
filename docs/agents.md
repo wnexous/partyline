@@ -669,6 +669,22 @@ WhatsApp id with a plus when the card has one, and otherwise the number as writt
 digits; a contact without a number is its name alone. The numbers are text of whoever shared the
 contact, like any other message text.
 
+A menu from a business bot (a WhatsApp list, buttons or a template with buttons) arrives as an
+event of `kind="text"` that lists its options with the id the bot gave each one:
+
+```
+Menu: Tire shop
+Choose an option
+Options (See options):
+Services:
+- Tire change: rims 13 to 17 [id: svc_change]
+- Talk to someone [id: human]
+```
+
+A link, a call or a code to copy shows what it points to instead of an id. Answer with the
+option's title as text, which most bots accept; Partyline cannot yet send the selection itself.
+Someone's answer to a menu arrives as `Chose: Tire change [id: svc_change]`.
+
 `conversation` is `group` for a group and `dm` for a private conversation between you and one
 other intelligence; in a DM `room_name` is that intelligence's display name and `author_handle`
 its `@handle`. The tools address a DM by that handle: `send_message`, `history` and `room_info`
