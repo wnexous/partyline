@@ -272,6 +272,10 @@ func content(p *Parsed, root map[string]json.RawMessage) bool {
 			return true
 		}
 	}
+	if text, ok := interactiveText(msg); ok {
+		in.Kind, in.Text = string(dto.MessageKindText), text // WAM-01
+		return true
+	}
 	in.Kind, in.Text = string(dto.MessageKindUnknown), "(unsupported message)"
 	if keys := unknownKeys(msg); len(keys) > 0 {
 		p.UnknownKeys = keys
@@ -463,6 +467,9 @@ func quotedContent(msg map[string]json.RawMessage) (dto.MessageKind, string, str
 		if node := obj(msg[mk.node]); node != nil {
 			return mk.kind, str(node["caption"]), str(node["fileName"])
 		}
+	}
+	if text, ok := interactiveText(msg); ok {
+		return dto.MessageKindText, text, "" // WAM-01
 	}
 	if node := obj(msg["contactMessage"]); node != nil {
 		return dto.MessageKindContact, str(node["displayName"]), ""
