@@ -920,6 +920,12 @@ export const ptBR: Dictionary = {
   "connector.historyOffBody":
     "O histórico que esta conexão guarda é apagado agora e não pode ser recuperado. Nada mais é guardado a partir daí.",
   "connector.historyOffConfirm": "Desligar e apagar",
+  "connector.typing": "Mostrar “digitando”",
+  "connector.typingHint":
+    "Antes de cada mensagem que a IA envia, o chat mostra “digitando…” (ou “gravando áudio…” antes de um áudio) pelo tempo que uma pessoa levaria, e as mensagens para um mesmo chat saem uma depois da outra. No WhatsApp isso também mostra o número online, o que o evolution-go não consegue desfazer: até ele reconectar o número, o celular dele não recebe notificações push.",
+  "connector.readReceipts": "Marcar como lida ao responder",
+  "connector.readReceiptsHint":
+    "Quando a IA responde a uma mensagem, ela e as anteriores do mesmo chat recebem confirmação de leitura (tiques azuis no WhatsApp, só em chats diretos).",
   "connector.saveDelivery": "Salvar entrega",
   "connector.deliverySaved": "Configurações de entrega salvas",
   "connector.deliveryFailed": "Não foi possível salvar as configurações de entrega.",

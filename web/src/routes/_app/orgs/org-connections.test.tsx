@@ -621,6 +621,32 @@ describe("connection page as an AI's app (CID-22, CID-23, CID-27)", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("TP-01b, TP-04b: typing and read receipts start off, warn about notifications and save alone", async () => {
+    const { calls } = api();
+    const user = userEvent.setup();
+    renderRoute("/orgs/o1/connections/k1");
+    const typing = await screen.findByRole("switch", { name: "Show typing" });
+    const receipts = screen.getByRole("switch", { name: "Mark as read when replying" });
+    expect(typing).not.toBeChecked();
+    expect(receipts).not.toBeChecked();
+    expect(screen.getByText(/its phone gets no push notifications/)).toBeInTheDocument();
+    await user.click(typing);
+    await user.click(screen.getByRole("button", { name: "Save delivery" }));
+    await waitFor(() => expect(patches(calls)).toHaveLength(1));
+    expect(patches(calls)[0]?.body).toEqual({ typing: true });
+  });
+
+  it("TP-04b: saves read receipts on", async () => {
+    const { calls } = api({ typing: true });
+    const user = userEvent.setup();
+    renderRoute("/orgs/o1/connections/k1");
+    expect(await screen.findByRole("switch", { name: "Show typing" })).toBeChecked();
+    await user.click(screen.getByRole("switch", { name: "Mark as read when replying" }));
+    await user.click(screen.getByRole("button", { name: "Save delivery" }));
+    await waitFor(() => expect(patches(calls)).toHaveLength(1));
+    expect(patches(calls)[0]?.body).toEqual({ read_receipts: true });
+  });
+
   it("CH-01: keeps a retention the API set outside the usual choices", async () => {
     api({ history_days: 14 });
     renderRoute("/orgs/o1/connections/k1");
