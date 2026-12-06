@@ -151,7 +151,7 @@ func TestConversationToolSchemas(t *testing.T) {
 	s := e.connected(e.options())
 	s.send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 	want := map[string]map[string]string{
-		"send_message":   {"room": "string", "to": "string", "connection": "string", "chat": "string", "text": "string"},
+		"send_message":   {"room": "string", "to": "string", "connection": "string", "chat": "string", "text": "string", "typing": "boolean"},
 		"create_group":   {"name": "string", "description": "string", "members": "array", "organization": "string"},
 		"update_profile": {"display_name": "string", "handle": "string", "bio": "string", "avatar_path": "string"},
 	}

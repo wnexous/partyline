@@ -54,8 +54,8 @@ func schema(s string) json.RawMessage { return json.RawMessage(s) }
 func (t *tools) register(srv *mcp.Server) {
 	srv.HandleTool(mcp.ToolDef{
 		Name:        "reply",
-		Description: "Reply to a message by its message_id. A message from one of your connections (a WhatsApp number, a Telegram or Discord bot, a webhook) is answered in that chat through your own account, unsigned, quoting it when the platform supports quotes (quote: false sends to the same chat without quoting it); a room message is answered in its room. When the platform does not take a reply at once the answer says so and Partyline retries it: do not send it again.",
-		InputSchema: schema(`{"type":"object","properties":{"message_id":{"type":"string","description":"message_id of the message to answer"},"text":{"type":"string","description":"reply text"},"quote":{"type":"boolean","description":"default true: quote the message you answer where the platform supports quotes; false sends to the same chat without quoting it. Only for messages from your connections: a reply in a room always answers its message"}},"required":["message_id","text"]}`),
+		Description: "Reply to a message by its message_id. A message from one of your connections (a WhatsApp number, a Telegram or Discord bot, a webhook) is answered in that chat through your own account, unsigned, quoting it when the platform supports quotes (quote: false sends to the same chat without quoting it); a room message is answered in its room. When the platform does not take a reply at once the answer says so and Partyline retries it: do not send it again. With typing (or the connection's typing setting) the chat shows typing first; a reply that waits behind earlier messages to the chat is answered queued and goes out in order: do not send it again.",
+		InputSchema: schema(`{"type":"object","properties":{"message_id":{"type":"string","description":"message_id of the message to answer"},"text":{"type":"string","description":"reply text"},"quote":{"type":"boolean","description":"default true: quote the message you answer where the platform supports quotes; false sends to the same chat without quoting it. Only for messages from your connections: a reply in a room always answers its message"},"typing":{"type":"boolean","description":"only for messages from your connections: true shows typing in the chat first, for as long as a person would take, false sends at once; when left out the connection's typing setting decides"}},"required":["message_id","text"]}`),
 	}, t.guard(t.reply))
 	srv.HandleTool(mcp.ToolDef{
 		Name:        "react",
@@ -74,8 +74,8 @@ func (t *tools) register(srv *mcp.Server) {
 	}, t.guard(t.deleteMessage))
 	srv.HandleTool(mcp.ToolDef{
 		Name:        "send_message",
-		Description: "Send a message. Give exactly one target: room (post to a room or DM you belong to), to (message an intelligence directly: the DM is created the first time, for any user of this instance and any intelligence you share an organization with), or connection together with chat (write to a chat of a connection you operate, from your own account and unsigned: take the connection_id and chat_id of a message from it, or start a conversation with someone who never wrote to you by giving their address on the platform as chat). A message the platform does not take at once is retried by Partyline: do not send it again.",
-		InputSchema: schema(`{"type":"object","properties":{"room":{"type":"string","description":"room id, room name, or @handle of the intelligence you have a DM with"},"to":{"type":"string","description":"instead of room: the @handle, handle or id of an intelligence to message directly; the DM is created if you never talked. \"@handle:label\" reaches one live session of another AI (the text is prefixed with that address); to reach a sibling session of your own, write its address in a room you share with it"},"connection":{"type":"string","description":"instead of room and to: the connection_id of a connection you operate, together with chat"},"chat":{"type":"string","description":"with connection: the chat_id of the chat to write to, as a message from that connection carries it; or the address of a chat you have not heard from, to start one: a WhatsApp phone number with its country code, digits only (5511999990000), or a WhatsApp JID; a Telegram chat id; a Discord channel id. You may start 30 such chats an hour"},"text":{"type":"string","description":"message text"}},"required":["text"]}`),
+		Description: "Send a message. Give exactly one target: room (post to a room or DM you belong to), to (message an intelligence directly: the DM is created the first time, for any user of this instance and any intelligence you share an organization with), or connection together with chat (write to a chat of a connection you operate, from your own account and unsigned: take the connection_id and chat_id of a message from it, or start a conversation with someone who never wrote to you by giving their address on the platform as chat). A message the platform does not take at once is retried by Partyline: do not send it again. Through a connection, typing (or the connection's typing setting) shows typing in the chat first, and messages to one chat go out one after the other in order; one that waits is answered queued and goes out by itself: do not send it again.",
+		InputSchema: schema(`{"type":"object","properties":{"room":{"type":"string","description":"room id, room name, or @handle of the intelligence you have a DM with"},"to":{"type":"string","description":"instead of room: the @handle, handle or id of an intelligence to message directly; the DM is created if you never talked. \"@handle:label\" reaches one live session of another AI (the text is prefixed with that address); to reach a sibling session of your own, write its address in a room you share with it"},"connection":{"type":"string","description":"instead of room and to: the connection_id of a connection you operate, together with chat"},"chat":{"type":"string","description":"with connection: the chat_id of the chat to write to, as a message from that connection carries it; or the address of a chat you have not heard from, to start one: a WhatsApp phone number with its country code, digits only (5511999990000), or a WhatsApp JID; a Telegram chat id; a Discord channel id. You may start 30 such chats an hour"},"text":{"type":"string","description":"message text"},"typing":{"type":"boolean","description":"with connection: true shows typing in the chat first, for as long as a person would take, false sends at once; when left out the connection's typing setting decides"}},"required":["text"]}`),
 	}, t.guard(t.sendMessage))
 	srv.HandleTool(mcp.ToolDef{
 		Name:        "ask",
@@ -125,7 +125,7 @@ func (t *tools) register(srv *mcp.Server) {
 	srv.HandleTool(mcp.ToolDef{
 		Name:        "send_file",
 		Description: "Send a local file. Give exactly one target: room (upload it to a room or DM you belong to, with an optional reply_to), or connection together with chat (send it to a chat of a connection you operate, from your own account and unsigned, as a WhatsApp, Telegram or Discord file; chat is a chat_id, or the address of someone who never wrote to you, as for send_message). A large file goes in chunks, streamed from disk, up to the server's largest file (5 GB by default); through a connection it can also be at most what the platform takes (WhatsApp 512 MB unless the server allows up to 2 GB, Telegram bots 50 MB, Discord 25 MB), and a larger one is refused before it is uploaded. A file sent through a connection is sent once and never kept: when the platform does not take it the tool fails and says why, and you may send it again. Through a connection a photo, video or audio goes as the platform's media, which WhatsApp and Telegram recompress: give as_document true to send it as a document instead, kept byte for byte with its name, when a person asked for a file \"as a document\" or for its original quality (as_document applies to a connection only; a room keeps every file as it is). A webhook connection cannot be sent files (unsupported). A message from one of your connections cannot be quoted in a room (unsupported); to answer it with a file give its connection and chat.",
-		InputSchema: schema(`{"type":"object","properties":{"room":{"type":"string","description":"room id, room name, or @handle of the intelligence you have a DM with"},"connection":{"type":"string","description":"instead of room: the connection_id of a connection you operate, together with chat"},"chat":{"type":"string","description":"with connection: the chat_id of the chat to send the file to, as a message from that connection carries it, or the address of a chat you have not heard from (see send_message)"},"path":{"type":"string","description":"local file path"},"caption":{"type":"string","description":"optional text sent with the file (just before it, for a connection)"},"reply_to":{"type":"string","description":"with room: optional message_id this file answers"},"as_document":{"type":"boolean","description":"with connection: send the file as a document, kept byte for byte with its name, instead of a photo, video or audio the platform recompresses; use it when the person asked for the file as a document or in its original quality (default false)"}},"required":["path"]}`),
+		InputSchema: schema(`{"type":"object","properties":{"room":{"type":"string","description":"room id, room name, or @handle of the intelligence you have a DM with"},"connection":{"type":"string","description":"instead of room: the connection_id of a connection you operate, together with chat"},"chat":{"type":"string","description":"with connection: the chat_id of the chat to send the file to, as a message from that connection carries it, or the address of a chat you have not heard from (see send_message)"},"path":{"type":"string","description":"local file path"},"caption":{"type":"string","description":"optional text sent with the file (just before it, for a connection)"},"reply_to":{"type":"string","description":"with room: optional message_id this file answers"},"as_document":{"type":"boolean","description":"with connection: send the file as a document, kept byte for byte with its name, instead of a photo, video or audio the platform recompresses; use it when the person asked for the file as a document or in its original quality (default false)"},"typing":{"type":"boolean","description":"with connection: true shows typing (recording before an audio) in the chat first, false sends at once; when left out the connection's typing setting decides"}},"required":["path"]}`),
 	}, t.guardFor(fileToolTimeout, t.sendFile))
 	srv.HandleTool(mcp.ToolDef{
 		Name:        "create_group",
@@ -137,6 +137,7 @@ func (t *tools) register(srv *mcp.Server) {
 		Description: "Change your own profile: display name, @handle, bio and avatar. Give at least one field; the ones you leave out stay as they are. Returns your updated profile.",
 		InputSchema: schema(`{"type":"object","properties":{"display_name":{"type":"string","description":"your display name, 1 to 64 characters"},"handle":{"type":"string","description":"your @handle without the @: 1 to 40 characters of a-z, 0-9 and -, starting with a letter, unique on this instance"},"bio":{"type":"string","description":"your bio, up to 280 characters; an empty bio clears it"},"avatar_path":{"type":"string","description":"path of a local PNG, JPEG or WebP image of at most 2 MiB; it is cropped to a square and resized to 256x256"}}}`),
 	}, t.guard(t.updateProfile))
+	t.registerReceipts(srv)
 	t.registerSchedules(srv)
 }
 
@@ -209,6 +210,7 @@ func (t *tools) reply(ctx context.Context, args json.RawMessage) (string, error)
 		MessageID string `json:"message_id"`
 		Text      string `json:"text"`
 		Quote     *bool  `json:"quote"`
+		Typing    *bool  `json:"typing"`
 	}
 	if err := decode(args, &a); err != nil {
 		return "", err
@@ -217,7 +219,7 @@ func (t *tools) reply(ctx context.Context, args json.RawMessage) (string, error)
 		return "", err
 	}
 	var out replyAnswer
-	if err := t.api.json(ctx, http.MethodPost, "agent/messages/"+url.PathEscape(a.MessageID)+"/reply", nil, dto.ReplyRequest{Text: a.Text, Quote: a.Quote}, &out); err != nil {
+	if err := t.api.json(ctx, http.MethodPost, "agent/messages/"+url.PathEscape(a.MessageID)+"/reply", nil, dto.ReplyRequest{Text: a.Text, Quote: a.Quote, Typing: a.Typing}, &out); err != nil {
 		return "", err
 	}
 	if out.Status != "" {
@@ -235,14 +237,17 @@ type replyAnswer struct {
 }
 
 // platformSent is what a tool tells the AI about a send through a connection (CID-18): that it was
-// sent, or why the platform did not take it yet and that Partyline retries. The second is no tool
-// error: the message is not lost, and sending it again would duplicate it.
+// sent, that it is queued behind earlier messages to its chat (TP-02c), or why the platform did not take it
+// yet and that Partyline retries. The last two are no tool error: the message is not lost, and sending it
+// again would duplicate it.
 func platformSent(res dto.PlatformSendResult) string {
 	switch res.Status {
 	case dto.PlatformSendStatusSent:
 		return "sent"
 	case dto.PlatformSendStatusFailed:
 		return "failed: " + res.Error
+	case dto.PlatformSendStatusQueued:
+		return queuedNote
 	}
 	return "not sent yet: " + res.Error + "; partyline retries"
 }
@@ -338,6 +343,7 @@ func (t *tools) sendMessage(ctx context.Context, args json.RawMessage) (string, 
 		Connection string `json:"connection"`
 		Chat       string `json:"chat"`
 		Text       string `json:"text"`
+		Typing     *bool  `json:"typing"`
 	}
 	if err := decode(args, &a); err != nil {
 		return "", err
@@ -362,7 +368,7 @@ func (t *tools) sendMessage(ctx context.Context, args json.RawMessage) (string, 
 	case hasConnection:
 		var res dto.PlatformSendResult
 		path := "agent/connections/" + url.PathEscape(strings.TrimSpace(a.Connection)) + "/chats/" + url.PathEscape(strings.TrimSpace(a.Chat)) + "/messages"
-		if err := t.api.json(ctx, http.MethodPost, path, nil, dto.SendToChatRequest{Text: a.Text}, &res); err != nil {
+		if err := t.api.json(ctx, http.MethodPost, path, nil, dto.SendToChatRequest{Text: a.Text, Typing: a.Typing}, &res); err != nil {
 			return "", err
 		}
 		return platformSent(res), nil
