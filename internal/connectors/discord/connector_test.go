@@ -51,6 +51,9 @@ type fakeSession struct {
 	// reactions records MessageReactionAdd calls; reactErr fails them.
 	reactions []reaction
 	reactErr  error
+	// typings records ChannelTyping calls; typingErr fails them.
+	typings   []string
+	typingErr error
 }
 
 func newFakeSession() *fakeSession {
@@ -109,6 +112,16 @@ func (f *fakeSession) ChannelMessageSendComplex(ch string, m *discordgo.MessageS
 	f.nextID++
 	f.sends = append(f.sends, sent{ChannelID: ch, Msg: m, Files: files})
 	return &discordgo.Message{ID: "MSG" + string(rune('0'+f.nextID))}, nil
+}
+
+func (f *fakeSession) ChannelTyping(ch string, _ ...discordgo.RequestOption) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.typingErr != nil {
+		return f.typingErr
+	}
+	f.typings = append(f.typings, ch)
+	return nil
 }
 
 func (f *fakeSession) UserGuilds(int, string, string, bool, ...discordgo.RequestOption) ([]*discordgo.UserGuild, error) {

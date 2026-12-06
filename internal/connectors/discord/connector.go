@@ -63,6 +63,7 @@ type session interface {
 	Channel(channelID string, options ...discordgo.RequestOption) (*discordgo.Channel, error)
 	Guild(guildID string, options ...discordgo.RequestOption) (*discordgo.Guild, error)
 	MessageReactionAdd(channelID, messageID, emojiID string, options ...discordgo.RequestOption) error
+	ChannelTyping(channelID string, options ...discordgo.RequestOption) error
 }
 
 var _ session = (*discordgo.Session)(nil)
@@ -78,6 +79,8 @@ type Connector struct {
 	run    *running
 	titles map[string]string // channel id → title
 	self   string            // the bot's user id, once the gateway said it (READY)
+	// wait is the pause between two typing triggers (TP-01c); nil sleeps, tests replace it.
+	wait func(ctx context.Context, d time.Duration) error
 }
 
 // running is the handler and context of the current Run; fail ends that Run with an error.

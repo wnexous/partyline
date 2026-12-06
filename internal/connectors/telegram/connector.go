@@ -79,6 +79,8 @@ type Connector struct {
 	media     *http.Client // file downloads, streamed to disk; each bounded by its stall (LF-04)
 	// pollTimeout is the getUpdates timeout in seconds.
 	pollTimeout int
+	// wait is the pause between two chat actions of one typing (TP-01c); nil sleeps, tests replace it.
+	wait func(ctx context.Context, d time.Duration) error
 
 	mu     sync.Mutex
 	offset int64
