@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -62,6 +63,18 @@ const (
 	// interruptedFile is why a send of a file fails when the process that was sending it died (CID-32).
 	interruptedFile = "interrupted by a restart: the file was not kept"
 
+	// waitingEarlier is why a send waits: an earlier send to its chat has not gone out yet (TP-02b).
+	waitingEarlier = "waiting for an earlier message to this chat, which the platform has not taken yet"
+	// fileBehindEarlier is why a file fails at once behind such a send: a file is not kept (CID-32).
+	fileBehindEarlier = "an earlier message to this chat has not gone out yet and a file is not kept: send it again once that message went out"
+
+	// QueueWait is how long a send of a text waits for its turn and its attempt before the AI is told it is
+	// queued; it then goes out in order by itself (TP-02c). A file waits for its attempt however long.
+	QueueWait = 15 * time.Second
+
+	// typingSlack bounds a typing call beyond the time it shows.
+	typingSlack = 15 * time.Second
+
 	// maxFileName is the longest file name a send takes, in bytes.
 	maxFileName = 255
 
@@ -82,6 +95,14 @@ type Transport interface {
 	Send(ctx context.Context, connectorID string, m Outbound) (platformID string, err error)
 	// React sends a reaction; ErrReactionsUnsupported when the platform has none (CID-33).
 	React(ctx context.Context, connectorID string, r Reaction) error
+	// Typing shows typing in a chat and returns once it has; ErrTypingUnsupported when the platform shows
+	// none (TP-01c).
+	Typing(ctx context.Context, connectorID string, t Typing) error
+	// SetPresence shows the account available or not; ErrPresenceUnsupported when it has no presence (TP-03).
+	SetPresence(ctx context.Context, connectorID string, available bool) error
+	// MarkRead marks messages read; ErrReadReceiptsUnsupported when the platform has no read receipts
+	// (TP-04a).
+	MarkRead(ctx context.Context, connectorID string, r ReadReceipt) error
 }
 
 // SendsDeps are the collaborators of Sends.
@@ -113,6 +134,12 @@ type SendsDeps struct {
 	FileAttemptTimeout time.Duration
 	// PollInterval is how often the worker looks for retries that are due; defaults to 1 s.
 	PollInterval time.Duration
+	// QueueWait is how long a text send waits for its attempt before it answers queued (TP-02c); defaults
+	// to QueueWait.
+	QueueWait time.Duration
+	// Presence keeps the accounts of connections that type available while they send (TP-03a); nil sets no
+	// presence by itself, and SetPresence then calls the Transport directly.
+	Presence *Presence
 }
 
 // Sends sends what an AI answers through a connection it operates (AD-015): to a chat of the
@@ -124,6 +151,10 @@ type Sends struct {
 	d         SendsDeps
 	running   atomic.Bool
 	recovered atomic.Bool
+	// lanes send one message at a time to each chat, in order (TP-02a); order makes the order in which
+	// sends join a lane the order of their ids.
+	lanes lanes
+	order sync.Mutex
 }
 
 // NewSends returns a Sends service; Run starts its worker.
@@ -146,6 +177,9 @@ func NewSends(d SendsDeps) *Sends {
 	if d.PollInterval <= 0 {
 		d.PollInterval = sendPoll
 	}
+	if d.QueueWait <= 0 {
+		d.QueueWait = QueueWait
+	}
 	return &Sends{d: d}
 }
 
@@ -165,6 +199,9 @@ type SendInput struct {
 	// File, when set, is a file sent with the text as its caption (CID-32). It is read for the one
 	// attempt and never kept, so the send is attempted once and a platform that refuses it fails it.
 	File *SendFile
+	// Typing, when set, decides whether the send shows typing first, whatever the connection's setting
+	// (TP-01b).
+	Typing *bool
 }
 
 // SendFile is the file of a send (CID-32): its content is read by reference, as a stream, never held
@@ -222,6 +259,8 @@ func (s *Sends) Check(ctx context.Context, in SendInput) error {
 type sendPlan struct {
 	chat   db.Chat
 	create *ChatInfo
+	// typing is the connection's setting (TP-01b).
+	typing bool
 }
 
 // plan makes the checks of Check, in its order, and says where the send goes (CID-03, CID-17, CID-31).
@@ -245,6 +284,7 @@ func (s *Sends) plan(ctx context.Context, in SendInput) (sendPlan, error) {
 	if err != nil {
 		return sendPlan{}, err
 	}
+	p.typing = conn.Typing
 	return p, validateContent(in.Text, in.File)
 }
 
@@ -362,12 +402,15 @@ func kindAddress(kinds *Registry, conn db.Connector, ref string) (ChatInfo, bool
 	return kind.Address(cfg, ref)
 }
 
-// Send stores the answer after the checks of Check and makes one attempt at once, under
-// SendAttemptTimeout, through the connection. The result is sent when the platform took the message;
-// when it refused or did not answer in time the send is pending, the result carries the reason and the
-// worker retries it (CID-18). The attempt is not abandoned when ctx is done: the caller going away
-// does not unsend a message in flight. A send to an address the connection has no chat for first
-// creates the chat, unless the AI started too many lately (ErrNewChatRateLimited, CID-31).
+// Send stores the answer after the checks of Check and makes one attempt, under SendAttemptTimeout,
+// through the connection, once the sends to the same chat made before it are over: the messages of a chat
+// go out one at a time, in order, each after its typing when it types (TP-01, TP-02). The result is sent
+// when the platform took the message; when it refused or did not answer in time the send is pending, the
+// result carries the reason and the worker retries it (CID-18). A text that is not attempted within
+// QueueWait is answered queued and goes out in order by itself (TP-02c). The attempt is not abandoned when
+// ctx is done: the caller going away does not unsend a message in flight. A send to an address the
+// connection has no chat for first creates the chat, unless the AI started too many lately
+// (ErrNewChatRateLimited, CID-31).
 func (s *Sends) Send(ctx context.Context, in SendInput) (dto.PlatformSendResult, error) {
 	p, err := s.plan(ctx, in)
 	if err != nil {
@@ -377,18 +420,85 @@ func (s *Sends) Send(ctx context.Context, in SendInput) (dto.PlatformSendResult,
 	if err != nil {
 		return dto.PlatformSendResult{}, err
 	}
+	typing := p.typing
+	if in.Typing != nil {
+		typing = *in.Typing
+	}
 	id, now := store.NewID(), s.d.Now().UnixMilli()
-	// The row is created claimed (sending): the worker only takes pending sends.
+	// The row is created claimed (sending): the worker only takes pending sends. It joins its chat's lane in
+	// the order of its id, so that the lane and the record agree on which send came first (TP-02b).
+	s.order.Lock()
 	err = s.d.Store.WithTx(ctx, func(q *db.Queries) error {
 		return q.InsertPlatformSend(ctx, db.InsertPlatformSendParams{
 			ID: id, ConnectorID: in.ConnectorID, ChatID: chat.ID, AgentID: in.AgentID, Text: in.Text,
-			ReplyToExternalID: in.ReplyTo, Once: in.File != nil, NextAttemptAt: now, CreatedAt: now, UpdatedAt: now,
+			ReplyToExternalID: in.ReplyTo, Once: in.File != nil, Typing: typing, NextAttemptAt: now, CreatedAt: now, UpdatedAt: now,
 		})
 	})
 	if err != nil {
+		s.order.Unlock()
 		return dto.PlatformSendResult{}, err
 	}
-	return s.attempt(context.WithoutCancel(ctx), id, delivery{file: in.File})
+	t := s.lanes.join(chat.ID)
+	s.order.Unlock()
+
+	done := make(chan sendOutcome, 1)
+	rec := context.WithoutCancel(ctx)
+	go func() {
+		res, err := s.inTurn(rec, t, chat.ID, id, delivery{file: in.File})
+		done <- sendOutcome{res: res, err: err}
+	}()
+	if in.File != nil { // a file is not kept: its request waits for its attempt (CID-32)
+		o := <-done
+		return o.res, o.err
+	}
+	timer := time.NewTimer(s.d.QueueWait)
+	defer timer.Stop()
+	select {
+	case o := <-done:
+		return o.res, o.err
+	case <-timer.C:
+		return dto.PlatformSendResult{ID: id, Status: dto.PlatformSendStatusQueued}, nil
+	}
+}
+
+// sendOutcome is what an attempt made in a send's turn came to.
+type sendOutcome struct {
+	res dto.PlatformSendResult
+	err error
+}
+
+// inTurn waits for the send's turn in its chat's lane and attempts it there, unless an earlier send to the
+// chat is not over yet (one that waits for a retry, or one that joined the lane after it, a retry of the
+// worker): a text then waits as pending behind it and the worker sends it after; a file, which is not kept,
+// fails (TP-02b).
+func (s *Sends) inTurn(ctx context.Context, t *turn, chatID, id string, d delivery) (dto.PlatformSendResult, error) {
+	t.wait()
+	defer t.release()
+	blocked, err := s.blocked(ctx, chatID, id)
+	if err != nil {
+		return dto.PlatformSendResult{}, err
+	}
+	if !blocked {
+		return s.attempt(ctx, id, d)
+	}
+	if d.file != nil {
+		send, err := s.d.Store.R().GetPlatformSend(ctx, id)
+		if err != nil {
+			return dto.PlatformSendResult{}, err
+		}
+		return s.fail(ctx, send, 0, fileBehindEarlier, true)
+	}
+	now := s.d.Now().UnixMilli()
+	err = s.d.Store.WithTx(ctx, func(q *db.Queries) error {
+		return q.DeferPlatformSend(ctx, db.DeferPlatformSendParams{NextAttemptAt: now, LastError: waitingEarlier, UpdatedAt: now, ID: id})
+	})
+	return dto.PlatformSendResult{ID: id, Status: dto.PlatformSendStatusPending, Error: waitingEarlier}, err
+}
+
+// blocked tells whether a send to the chat made before this one is not over yet (TP-02b).
+func (s *Sends) blocked(ctx context.Context, chatID, id string) (bool, error) {
+	n, err := s.d.Store.R().CountEarlierOpenPlatformSends(ctx, db.CountEarlierOpenPlatformSendsParams{ChatID: chatID, ID: id})
+	return n > 0, err
 }
 
 // chatOf is the chat a planned send goes to, created now when it is a new one (CID-31): the AI's
@@ -576,6 +686,14 @@ func (s *Sends) attempt(ctx context.Context, id string, d delivery) (dto.Platfor
 		out.Files = []OutFile{outFile(d.file)}
 		timeout = FileAttemptTimeout(s.d.FileAttemptTimeout, d.file.Size)
 	}
+	if d.react == nil {
+		if send.Typing || row.ConnectorTyping {
+			s.d.Presence.Active(ctx, send.ConnectorID) // TP-03a: shown online while it writes
+		}
+		if send.Typing {
+			s.typing(ctx, send.ConnectorID, typingOf(row.ChatExternalID, send.Text, d.file))
+		}
+	}
 	sendCtx, cancel := context.WithTimeout(ctx, timeout)
 	var platformID string
 	if d.react != nil {
@@ -628,6 +746,14 @@ func (s *Sends) attempt(ctx context.Context, id string, d delivery) (dto.Platfor
 		reason += "; the caption was sent, the file was not"
 	}
 	return s.fail(rec, send, int(send.Attempts)+1, reason, send.Once)
+}
+
+// typing shows the activity before an attempt and returns once it has been shown (TP-01a). It never fails
+// the send: a platform without typing waits for nothing, and a failure (which the Manager logs) is passed.
+func (s *Sends) typing(ctx context.Context, connectorID string, t Typing) {
+	ctx, cancel := context.WithTimeout(ctx, t.Duration+typingSlack)
+	defer cancel()
+	_ = s.d.Transport.Typing(ctx, connectorID, t)
 }
 
 // createdIDs collects the platform ids of the messages one attempt created, as the connector reports
@@ -761,6 +887,7 @@ func (s *Sends) Run(ctx context.Context) error {
 		case <-ticker.C:
 		}
 		s.flushLogged(ctx)
+		s.d.Presence.Sweep(ctx)
 	}
 }
 
@@ -770,40 +897,91 @@ func (s *Sends) flushLogged(ctx context.Context) {
 	}
 }
 
-// Flush retries every send that is due now, oldest first, one at a time, and returns when none is
-// left.
+// Flush retries every send that is due now and returns when none is left that may go out. Only the oldest
+// unfinished send of a chat is retried, and the next one of the chat once it went out, so that the messages
+// of a chat go out in order; the chats are retried at the same time, each in its lane, so that a chat that
+// types or waits for the platform does not hold up the others (TP-02b).
 func (s *Sends) Flush(ctx context.Context) error {
 	for {
 		due, err := s.d.Store.R().ListDuePlatformSends(ctx, db.ListDuePlatformSendsParams{Now: s.d.Now().UnixMilli(), Limit: sendBatch})
 		if err != nil {
 			return err
 		}
-		for _, row := range due {
-			if err := s.retry(ctx, row.ID); err != nil {
+		var (
+			wg      sync.WaitGroup
+			mu      sync.Mutex
+			first   error
+			started int
+		)
+		for _, row := range due { // one per chat
+			t, err := s.claim(ctx, row)
+			if err != nil {
 				return err
 			}
+			if t == nil {
+				continue
+			}
+			started++
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := s.drain(ctx, row.ID, row.ChatID, t); err != nil {
+					mu.Lock()
+					first = cmp.Or(first, err)
+					mu.Unlock()
+				}
+			}()
 		}
-		if len(due) < sendBatch {
+		wg.Wait()
+		switch {
+		case first != nil:
+			return first
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case started == 0: // every send attempted is now sent, failed or waiting for a later retry
 			return nil
 		}
 	}
 }
 
-// retry claims a due send and attempts it again. A send another pass took, or that went with its
-// connection, chat or AI meanwhile, is left alone.
-func (s *Sends) retry(ctx context.Context, id string) error {
+// drain attempts the claimed send in its turn, then the chat's next due send, and so on, until the chat
+// has none due.
+func (s *Sends) drain(ctx context.Context, id, chatID string, t *turn) error {
+	for {
+		t.wait()
+		_, err := s.attempt(ctx, id, delivery{})
+		t.release()
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		next, err := s.d.Store.R().NextDuePlatformSendOfChat(ctx, db.NextDuePlatformSendOfChatParams{ChatID: chatID, Now: s.d.Now().UnixMilli()})
+		if err != nil || len(next) == 0 {
+			return err
+		}
+		if t, err = s.claim(ctx, next[0]); err != nil || t == nil {
+			return err
+		}
+		id = next[0].ID
+	}
+}
+
+// claim takes a due send for a retry and its place in its chat's lane; nil when another pass took it, or
+// it went with its connection, chat or AI meanwhile.
+func (s *Sends) claim(ctx context.Context, row db.PlatformSend) (*turn, error) {
+	s.order.Lock()
+	defer s.order.Unlock()
 	var claimed int64
 	err := s.d.Store.WithTx(ctx, func(q *db.Queries) (err error) {
-		claimed, err = q.ClaimPlatformSend(ctx, db.ClaimPlatformSendParams{UpdatedAt: s.d.Now().UnixMilli(), ID: id})
+		claimed, err = q.ClaimPlatformSend(ctx, db.ClaimPlatformSendParams{UpdatedAt: s.d.Now().UnixMilli(), ID: row.ID})
 		return err
 	})
 	if err != nil || claimed == 0 {
-		return err
+		return nil, err
 	}
-	if _, err := s.attempt(ctx, id, delivery{}); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	return ctx.Err()
+	return s.lanes.join(row.ChatID), nil
 }
 
 // Purge deletes the finished sends (sent or failed) whose last change is SendRetention old or older,

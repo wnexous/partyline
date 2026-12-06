@@ -11,3 +11,6 @@ func SentIDsLen(s *SentIDs) int {
 	defer s.mu.Unlock()
 	return len(s.ids)
 }
+
+// QueuedSends returns how many sends hold or wait for the chat's lane (TP-02a).
+func QueuedSends(s *Sends, chatID string) int { return s.lanes.queued(chatID) }

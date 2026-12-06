@@ -84,6 +84,15 @@ type Connector struct {
 	// HistoryDays is how long the connection keeps the history of its chats (CH-01): 0 off (the
 	// default), 1 to 365 days, or HistoryForever (-1) with no age limit.
 	HistoryDays int64 `json:"history_days"`
+	// Typing tells whether a send through the connection shows "typing" (or "recording" before an audio)
+	// in the chat first, for a time that grows with the text (TP-01b); off by default. On WhatsApp it also
+	// shows the number online, which evolution-go cannot undo: while it is online the phone of the number
+	// gets no push notifications (TP-03).
+	Typing bool `json:"typing"`
+	// ReadReceipts tells whether a reply to a message from the connection marks that message and the
+	// earlier ones of its chat read on the platform (blue ticks on WhatsApp, in direct chats; TP-04b); off
+	// by default.
+	ReadReceipts bool `json:"read_receipts"`
 	// Queued is how many messages of the connection wait for their AI's session to acknowledge
 	// them (CID-23). Their text is never part of any connector view.
 	Queued int64 `json:"queued"`
@@ -129,6 +138,10 @@ type UpdateConnectorRequest struct {
 	// once and a shorter retention what falls outside it (CH-03). Only the admins of the connection's
 	// organization may change it.
 	HistoryDays *int64 `json:"history_days,omitempty"`
+	// Typing and ReadReceipts change the connection's manners (TP-01b, TP-04b). Only the admins of the
+	// connection's organization may change them.
+	Typing       *bool `json:"typing,omitempty"`
+	ReadReceipts *bool `json:"read_receipts,omitempty"`
 	// OperatorID changes the operator (CID-01): the id of an AI whose home is the connection's
 	// organization (ORG-07); anything else, an empty string included, is a 422 on operator_id. Only the
 	// admins of the organization may change it. Absent leaves it.
@@ -152,7 +165,8 @@ const ConnectorNoOperator = "choose the AI that operates this connection"
 
 // PlatformSendStatus is the state of what an AI sent through a connection (CID-18): pending while
 // the platform has not taken the message and Partyline retries it, sent once it has, failed when
-// the attempts ran out.
+// the attempts ran out. queued is only an answer: the message waits behind earlier messages to the same
+// chat and goes out after them, in order, by itself (TP-02c).
 type PlatformSendStatus string
 
 // Platform send states.
@@ -161,6 +175,7 @@ const (
 	PlatformSendStatusSending PlatformSendStatus = "sending"
 	PlatformSendStatusSent    PlatformSendStatus = "sent"
 	PlatformSendStatusFailed  PlatformSendStatus = "failed"
+	PlatformSendStatusQueued  PlatformSendStatus = "queued"
 )
 
 // SendToChatRequest is the body of POST /agent/connections/{id}/chats/{chat}/messages: the text an
@@ -178,6 +193,9 @@ type SendToChatRequest struct {
 	// MIME type, where the platform would recompress a photo, a video or an audio (AD-01). It needs a
 	// file: a send without one is 422.
 	AsDocument bool `json:"as_document,omitempty"`
+	// Typing, when set, decides whether this send shows typing first, whatever the connection's typing
+	// setting (TP-01b).
+	Typing *bool `json:"typing,omitempty"`
 }
 
 // PlatformSendResult is what an AI is told about an answer it sent through its connection (CID-15,
@@ -187,6 +205,39 @@ type PlatformSendResult struct {
 	ID     string             `json:"id"`
 	Status PlatformSendStatus `json:"status"`
 	Error  string             `json:"error,omitempty"`
+}
+
+// MarkPlatformReadRequest is the body of POST /agent/messages/read: the message_ids of messages from one chat of a
+// connection the AI operates to mark read on the platform (TP-04a), 1 to 100.
+type MarkPlatformReadRequest struct {
+	MessageIDs []string `json:"message_ids"`
+}
+
+// MarkPlatformReadResult is how many of them were marked: the account's own messages, and those the platform gave
+// no id, are skipped.
+type MarkPlatformReadResult struct {
+	Marked int `json:"marked"`
+}
+
+// PresenceState is the presence of a connection's account (TP-03b).
+type PresenceState string
+
+// Presence states.
+const (
+	PresenceAvailable   PresenceState = "available"
+	PresenceUnavailable PresenceState = "unavailable"
+)
+
+// SetPresenceRequest is the body of POST /agent/connections/{id}/presence (TP-03b).
+type SetPresenceRequest struct {
+	State PresenceState `json:"state"`
+}
+
+// SetPresenceResult is the presence set and, for available, the seconds after which Partyline makes the
+// account unavailable again when nothing is sent through the connection.
+type SetPresenceResult struct {
+	State           PresenceState `json:"state"`
+	FallbackSeconds int           `json:"fallback_seconds,omitempty"`
 }
 
 // ChatKind is the kind of an external chat.

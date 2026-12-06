@@ -209,6 +209,11 @@ export interface ReactRequest {
 export interface ReplyRequest {
   text: string;
   quote?: boolean;
+  /**
+   * Typing, for a message from a connection, decides whether the reply shows typing first, whatever the
+   * connection's typing setting (TP-01b). A reply in a room ignores it.
+   */
+  typing?: boolean;
 }
 /**
  * AgentFrameType is the type of an agent WebSocket frame (GET /agent/ws).
@@ -1108,6 +1113,19 @@ export interface Connector {
    */
   history_days: number /* int64 */;
   /**
+   * Typing tells whether a send through the connection shows "typing" (or "recording" before an audio)
+   * in the chat first, for a time that grows with the text (TP-01b); off by default. On WhatsApp it also
+   * shows the number online, which evolution-go cannot undo: while it is online the phone of the number
+   * gets no push notifications (TP-03).
+   */
+  typing: boolean;
+  /**
+   * ReadReceipts tells whether a reply to a message from the connection marks that message and the
+   * earlier ones of its chat read on the platform (blue ticks on WhatsApp, in direct chats; TP-04b); off
+   * by default.
+   */
+  read_receipts: boolean;
+  /**
    * Queued is how many messages of the connection wait for their AI's session to acknowledge
    * them (CID-23). Their text is never part of any connector view.
    */
@@ -1167,6 +1185,12 @@ export interface UpdateConnectorRequest {
    */
   history_days?: number /* int64 */;
   /**
+   * Typing and ReadReceipts change the connection's manners (TP-01b, TP-04b). Only the admins of the
+   * connection's organization may change them.
+   */
+  typing?: boolean;
+  read_receipts?: boolean;
+  /**
    * OperatorID changes the operator (CID-01): the id of an AI whose home is the connection's
    * organization (ORG-07); anything else, an empty string included, is a 422 on operator_id. Only the
    * admins of the organization may change it. Absent leaves it.
@@ -1192,16 +1216,18 @@ export const ConnectorNoOperator = "choose the AI that operates this connection"
 /**
  * PlatformSendStatus is the state of what an AI sent through a connection (CID-18): pending while
  * the platform has not taken the message and Partyline retries it, sent once it has, failed when
- * the attempts ran out.
+ * the attempts ran out. queued is only an answer: the message waits behind earlier messages to the same
+ * chat and goes out after them, in order, by itself (TP-02c).
  */
 export const PlatformSendStatusPending = "pending";
 export const PlatformSendStatusSending = "sending";
 export const PlatformSendStatusSent = "sent";
 export const PlatformSendStatusFailed = "failed";
+export const PlatformSendStatusQueued = "queued";
 /**
  * Platform send states.
  */
-export type PlatformSendStatus = typeof PlatformSendStatusPending | typeof PlatformSendStatusSending | typeof PlatformSendStatusSent | typeof PlatformSendStatusFailed;
+export type PlatformSendStatus = typeof PlatformSendStatusPending | typeof PlatformSendStatusSending | typeof PlatformSendStatusSent | typeof PlatformSendStatusFailed | typeof PlatformSendStatusQueued;
 /**
  * SendToChatRequest is the body of POST /agent/connections/{id}/chats/{chat}/messages: the text an
  * AI writes, as its own account, to a chat of a connection it operates (CID-16). QuickReplies is the
@@ -1223,6 +1249,11 @@ export interface SendToChatRequest {
    * file: a send without one is 422.
    */
   as_document?: boolean;
+  /**
+   * Typing, when set, decides whether this send shows typing first, whatever the connection's typing
+   * setting (TP-01b).
+   */
+  typing?: boolean;
 }
 /**
  * PlatformSendResult is what an AI is told about an answer it sent through its connection (CID-15,
@@ -1233,6 +1264,46 @@ export interface PlatformSendResult {
   id: string;
   status: PlatformSendStatus;
   error?: string;
+}
+/**
+ * MarkPlatformReadRequest is the body of POST /agent/messages/read: the message_ids of messages from one chat of a
+ * connection the AI operates to mark read on the platform (TP-04a), 1 to 100.
+ */
+export interface MarkPlatformReadRequest {
+  message_ids: string[];
+}
+/**
+ * MarkPlatformReadResult is how many of them were marked: the account's own messages, and those the platform gave
+ * no id, are skipped.
+ */
+export interface MarkPlatformReadResult {
+  marked: number /* int */;
+}
+/**
+ * PresenceState is the presence of a connection's account (TP-03b).
+ */
+export type PresenceState = string;
+/**
+ * Presence states.
+ */
+export const PresenceAvailable: PresenceState = "available";
+/**
+ * Presence states.
+ */
+export const PresenceUnavailable: PresenceState = "unavailable";
+/**
+ * SetPresenceRequest is the body of POST /agent/connections/{id}/presence (TP-03b).
+ */
+export interface SetPresenceRequest {
+  state: PresenceState;
+}
+/**
+ * SetPresenceResult is the presence set and, for available, the seconds after which Partyline makes the
+ * account unavailable again when nothing is sent through the connection.
+ */
+export interface SetPresenceResult {
+  state: PresenceState;
+  fallback_seconds?: number /* int */;
 }
 /**
  * ChatKind is the kind of an external chat.

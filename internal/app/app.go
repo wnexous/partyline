@@ -338,6 +338,9 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 	a.Sends = connectors.NewSends(connectors.SendsDeps{
 		Store: st, Transport: a.ConnectorManager, Sent: sentIDs, Now: opts.Now, Logger: opts.Logger, History: a.History,
 		Kinds: registry, Bus: bus, AllowNewChat: a.Agents.AllowNewChat,
+		// TP-03a: the accounts of connections that type are shown online while they send, and offline again
+		// after an idle window (the worker sweeps them).
+		Presence: connectors.NewPresence(connectors.PresenceDeps{Set: a.ConnectorManager.SetPresence, Now: opts.Now, Logger: opts.Logger}),
 	})
 	a.sendWorker = !opts.DisableOutbox
 	a.Connectors = connectors.NewService(connectors.ServiceDeps{

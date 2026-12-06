@@ -156,6 +156,9 @@ type ReactRequest struct {
 type ReplyRequest struct {
 	Text  string `json:"text"`
 	Quote *bool  `json:"quote,omitempty"`
+	// Typing, for a message from a connection, decides whether the reply shows typing first, whatever the
+	// connection's typing setting (TP-01b). A reply in a room ignores it.
+	Typing *bool `json:"typing,omitempty"`
 }
 
 // Agent endpoints reuse other DTOs: POST /agent/rooms/{room}/messages takes PostMessageRequest

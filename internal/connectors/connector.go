@@ -56,6 +56,48 @@ type Reaction struct {
 	CreatedAt  time.Time
 }
 
+// Typist is implemented by connectors whose platform shows a chat that the account is typing or recording
+// (TP-01c). A connector without it shows nothing and does not wait.
+type Typist interface {
+	// Typing shows the activity in the chat for t.Duration and returns once it has passed, ready for the
+	// message to follow; it returns early with an error when ctx ends or the platform refuses.
+	Typing(ctx context.Context, t Typing) error
+}
+
+// Typing is an activity to show in a chat before a message.
+type Typing struct {
+	// ChatID is the platform chat id.
+	ChatID string
+	// Recording shows "recording" (an audio follows) instead of "typing".
+	Recording bool
+	Duration  time.Duration
+}
+
+// Presencer is implemented by connectors whose platform account can be shown online (available) or
+// offline (TP-03). A platform that can do only one of them answers the other with an *UnsupportedError.
+type Presencer interface {
+	SetPresence(ctx context.Context, available bool) error
+}
+
+// ReadMarker is implemented by connectors whose platform shows the sender that a message was read
+// (TP-04a). A chat where the platform cannot is answered with an *UnsupportedError.
+type ReadMarker interface {
+	MarkRead(ctx context.Context, r ReadReceipt) error
+}
+
+// ReadReceipt names messages of one chat to mark read.
+type ReadReceipt struct {
+	// ChatID is the platform chat id.
+	ChatID   string
+	Messages []ReadMessage
+}
+
+// ReadMessage is a message to mark read: its platform id and its sender's platform id.
+type ReadMessage struct {
+	ID       string
+	SenderID string
+}
+
 // HistoryFetcher is implemented by connectors whose platform sends the past of a chat when asked
 // (CH-08): the messages come back later through Handler.Inbound, marked Backfill.
 type HistoryFetcher interface {
