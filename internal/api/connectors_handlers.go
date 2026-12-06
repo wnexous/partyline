@@ -39,9 +39,9 @@ func (s *server) toConnector(v connectors.View) dto.Connector {
 		Owner:   dto.User{ID: v.OwnerID, Username: v.OwnerUsername, DisplayName: v.OwnerDisplayName},
 		MyLevel: v.Level, Enabled: v.Enabled, Status: dto.ConnectorStatus(v.Status), LastError: v.LastError,
 		AccountLabel: v.AccountLabel, Deliver: dto.ConnectorDeliver(v.Deliver), GroupsMentionsOnly: v.GroupsMentionsOnly, Queued: v.Queued,
-		HistoryDays: v.HistoryDays,
-		Config:      v.Config,
-		CreatedAt:   convert.Time(v.CreatedAt), UpdatedAt: convert.Time(v.UpdatedAt),
+		HistoryDays: v.HistoryDays, Typing: v.Typing, ReadReceipts: v.ReadReceipts,
+		Config:    v.Config,
+		CreatedAt: convert.Time(v.CreatedAt), UpdatedAt: convert.Time(v.UpdatedAt),
 	}
 	if v.HasOperator {
 		operator := convert.IntelligenceRef(v.Operator, dto.IntelligenceRoleAI, "")
@@ -111,6 +111,7 @@ func (s *server) updateConnector(w http.ResponseWriter, r *http.Request, p authn
 	v, err := s.Connectors.Update(r.Context(), p, r.PathValue("id"), connectors.UpdateInput{
 		Name: req.Name, Config: req.Config, Enabled: req.Enabled, OperatorID: req.OperatorID,
 		Deliver: req.Deliver, GroupsMentionsOnly: req.GroupsMentionsOnly, HistoryDays: req.HistoryDays,
+		Typing: req.Typing, ReadReceipts: req.ReadReceipts,
 	})
 	if err != nil {
 		return err

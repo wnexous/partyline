@@ -422,8 +422,9 @@ function DeliverySection({
 
 /**
  * The admin's form: the operator (an AI of the connection's organization), the delivery filters
- * (CID-27) and how long the chat history is kept (CH-01). Turning the history off deletes it, so the
- * form asks first (CH-03).
+ * (CID-27), how long the chat history is kept (CH-01) and the manners of what the AI sends: typing
+ * first (TP-01b) and read receipts when it replies (TP-04b). Turning the history off deletes it, so
+ * the form asks first (CH-03).
  */
 function DeliveryForm({ connector: c }: { connector: Connector }) {
   const t = useT();
@@ -435,6 +436,8 @@ function DeliveryForm({ connector: c }: { connector: Connector }) {
   const [deliver, setDeliver] = useState<ConnectorDeliver>(c.deliver);
   const [mentionsOnly, setMentionsOnly] = useState(c.groups_mentions_only);
   const [historyDays, setHistoryDays] = useState(c.history_days);
+  const [typing, setTyping] = useState(c.typing);
+  const [readReceipts, setReadReceipts] = useState(c.read_receipts);
   const [confirmOff, setConfirmOff] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -449,11 +452,15 @@ function DeliveryForm({ connector: c }: { connector: Connector }) {
     operatorId !== current ||
     deliver !== c.deliver ||
     mentionsOnly !== c.groups_mentions_only ||
-    historyDays !== c.history_days;
+    historyDays !== c.history_days ||
+    typing !== c.typing ||
+    readReceipts !== c.read_receipts;
   const operatorField = `${id}-operator`;
   const deliverField = `${id}-deliver`;
   const mentionsField = `${id}-mentions`;
   const historyField = `${id}-history`;
+  const typingField = `${id}-typing`;
+  const receiptsField = `${id}-receipts`;
 
   const save = () => {
     if (!dirty || update.isPending) return;
@@ -475,6 +482,8 @@ function DeliveryForm({ connector: c }: { connector: Connector }) {
     if (deliver !== c.deliver) req.deliver = deliver;
     if (mentionsOnly !== c.groups_mentions_only) req.groups_mentions_only = mentionsOnly;
     if (historyDays !== c.history_days) req.history_days = historyDays;
+    if (typing !== c.typing) req.typing = typing;
+    if (readReceipts !== c.read_receipts) req.read_receipts = readReceipts;
     update.mutate(req, {
       onSuccess: () => {
         setConfirmOff(false);
@@ -569,22 +578,14 @@ function DeliveryForm({ connector: c }: { connector: Connector }) {
           </option>
         ))}
       </SelectControl>
-      <div className="flex items-start justify-between gap-4 rounded-md border px-4 py-3">
-        <span className="space-y-0.5">
-          <label htmlFor={mentionsField} className="block text-sm font-medium">
-            {t("connector.mentionsOnly")}
-          </label>
-          <span className="block text-xs text-muted-foreground">
-            {t("connector.mentionsOnlyHint")}
-          </span>
-        </span>
-        <Switch
-          id={mentionsField}
-          checked={mentionsOnly}
-          onCheckedChange={setMentionsOnly}
-          disabled={update.isPending}
-        />
-      </div>
+      <SwitchRow
+        id={mentionsField}
+        label={t("connector.mentionsOnly")}
+        hint={t("connector.mentionsOnlyHint")}
+        checked={mentionsOnly}
+        onCheckedChange={setMentionsOnly}
+        disabled={update.isPending}
+      />
       <SelectControl
         id={historyField}
         label={t("connector.history")}
@@ -602,6 +603,22 @@ function DeliveryForm({ connector: c }: { connector: Connector }) {
           </option>
         ))}
       </SelectControl>
+      <SwitchRow
+        id={typingField}
+        label={t("connector.typing")}
+        hint={t("connector.typingHint")}
+        checked={typing}
+        onCheckedChange={setTyping}
+        disabled={update.isPending}
+      />
+      <SwitchRow
+        id={receiptsField}
+        label={t("connector.readReceipts")}
+        hint={t("connector.readReceiptsHint")}
+        checked={readReceipts}
+        onCheckedChange={setReadReceipts}
+        disabled={update.isPending}
+      />
       <div className="flex justify-end">
         <Button size="sm" disabled={!dirty || update.isPending} onClick={save}>
           {t("connector.saveDelivery")}
@@ -616,6 +633,35 @@ function DeliveryForm({ connector: c }: { connector: Connector }) {
         pending={update.isPending}
         onConfirm={send}
       />
+    </div>
+  );
+}
+
+/** A setting that is on or off, with its label and what it does. */
+function SwitchRow({
+  id,
+  label,
+  hint,
+  checked,
+  onCheckedChange,
+  disabled,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-md border px-4 py-3">
+      <span className="space-y-0.5">
+        <label htmlFor={id} className="block text-sm font-medium">
+          {label}
+        </label>
+        <span className="block text-xs text-muted-foreground">{hint}</span>
+      </span>
+      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} />
     </div>
   );
 }
@@ -666,6 +712,16 @@ function DeliverySummary({ connector: c }: { connector: Connector }) {
         <div className="space-y-0.5">
           <dt className="text-xs font-medium text-muted-foreground">{t("connector.history")}</dt>
           <dd>{historyLabel(t, c.history_days)}</dd>
+        </div>
+        <div className="space-y-0.5">
+          <dt className="text-xs font-medium text-muted-foreground">{t("connector.typing")}</dt>
+          <dd>{c.typing ? t("common.yes") : t("common.no")}</dd>
+        </div>
+        <div className="space-y-0.5">
+          <dt className="text-xs font-medium text-muted-foreground">
+            {t("connector.readReceipts")}
+          </dt>
+          <dd>{c.read_receipts ? t("common.yes") : t("common.no")}</dd>
         </div>
       </dl>
     </div>

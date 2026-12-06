@@ -268,7 +268,7 @@ func TestToolSendMessageSchemaHasNoChatIDs(t *testing.T) {
 		for name := range props {
 			names = append(names, name)
 		}
-		require.ElementsMatch(t, []string{"room", "to", "connection", "chat", "text"}, names)
+		require.ElementsMatch(t, []string{"room", "to", "connection", "chat", "text", "typing"}, names)
 		require.Equal(t, []any{"text"}, schema["required"])
 		require.Contains(t, props["connection"].(map[string]any)["description"], "connection_id")
 		require.Contains(t, props["chat"].(map[string]any)["description"], "chat_id")
@@ -545,7 +545,7 @@ func TestToolSendFileSchemaHasConnectionAndChat(t *testing.T) {
 		for name := range props {
 			names = append(names, name)
 		}
-		require.ElementsMatch(t, []string{"room", "connection", "chat", "path", "caption", "reply_to", "as_document"}, names)
+		require.ElementsMatch(t, []string{"room", "connection", "chat", "path", "caption", "reply_to", "as_document", "typing"}, names)
 		require.Equal(t, []any{"path"}, schema["required"])
 		require.Contains(t, props["connection"].(map[string]any)["description"], "connection_id")
 		require.Contains(t, props["chat"].(map[string]any)["description"], "address")

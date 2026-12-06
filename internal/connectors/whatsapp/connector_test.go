@@ -50,7 +50,7 @@ type fakeEvolution struct {
 	wsUA     string
 	wsToken  string
 	wsDials  int // WebSocket handshakes received, accepted or not
-	sendErr  int // status for /send/* and /message/react when not zero
+	sendErr  int // status for /send/* and /message/* (downloads aside) when not zero
 	listErr  int // status for GET /instance/all when not zero
 	// groupName is the group subject /group/info answers; groupInfoErr fails it when set.
 	groupName    string
@@ -104,6 +104,13 @@ func newFakeEvolution(t *testing.T) *fakeEvolution {
 	// POST /message/react answers like the other send endpoints of evolution-go 0.7.2.
 	mux.HandleFunc("POST /message/react", f.rest("", func(request) any {
 		return json.RawMessage(`{"data":{"Info":{"ID":"SENT-REACTION"}},"message":"success"}`)
+	}))
+	// POST /message/presence and /message/markread answer as evolution-go 0.7.3 does (TP-01, TP-04).
+	mux.HandleFunc("POST /message/presence", f.rest("", func(request) any {
+		return json.RawMessage(`{"data":{"timestamp":"0001-01-01 00:00:00 +0000 UTC"},"message":"success"}`)
+	}))
+	mux.HandleFunc("POST /message/markread", f.rest("", func(request) any {
+		return json.RawMessage(`{"data":{"timestamp":"0001-01-01 00:00:00 +0000 UTC"},"message":"success"}`)
 	}))
 	// POST /instance/connect sets the instance's outputs and events, as evolution-go does for a running
 	// instance (CH-10); POST /chat/history-sync asks the phone for a chat's past (CH-08).
@@ -181,7 +188,7 @@ func (f *fakeEvolution) rest(key string, answer func(request) any) http.HandlerF
 			http.Error(w, "group info failed", infoErr)
 			return
 		}
-		if sendErr != 0 && (strings.HasPrefix(r.URL.Path, "/send/") || r.URL.Path == "/message/react") {
+		if sendErr != 0 && (strings.HasPrefix(r.URL.Path, "/send/") || strings.HasPrefix(r.URL.Path, "/message/") && r.URL.Path != "/message/downloadmedia") {
 			http.Error(w, "send failed for "+req.APIKey, sendErr)
 			return
 		}

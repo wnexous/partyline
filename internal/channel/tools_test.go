@@ -90,6 +90,8 @@ func TestToolsList(t *testing.T) {
 		"list_schedules":      nil,
 		"set_schedule":        nil, // create or change: the server checks the fields (HB-01)
 		"delete_schedule":     {"id"},
+		"mark_read":           {"message_ids"},
+		"set_presence":        {"connection", "state"},
 	}
 	got := map[string]bool{}
 	for _, item := range list {

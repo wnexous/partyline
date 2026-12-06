@@ -108,6 +108,7 @@ func (t *tools) sendFile(ctx context.Context, args json.RawMessage) (string, err
 		Caption    string `json:"caption"`
 		ReplyTo    string `json:"reply_to"`
 		AsDocument bool   `json:"as_document"`
+		Typing     *bool  `json:"typing"`
 	}
 	if err := decode(args, &a); err != nil {
 		return "", err
@@ -137,7 +138,7 @@ func (t *tools) sendFile(ctx context.Context, args json.RawMessage) (string, err
 	}
 	defer func() { _ = f.f.Close() }()
 	if hasConnection {
-		msg := dto.SendToChatRequest{Text: a.Caption, AsDocument: a.AsDocument}
+		msg := dto.SendToChatRequest{Text: a.Caption, AsDocument: a.AsDocument, Typing: a.Typing}
 		return t.sendFileToChat(ctx, f, strings.TrimSpace(a.Connection), strings.TrimSpace(a.Chat), msg)
 	}
 	return t.sendFileToRoom(ctx, f, a.Room, dto.PostMessageRequest{Text: a.Caption, ReplyTo: a.ReplyTo})
@@ -306,7 +307,7 @@ func (t *tools) postChatUpload(ctx context.Context, path string, msg dto.SendToC
 		if f.size > legacyRequestBytes {
 			return "", connectionTooLarge(f, legacyRequestBytes)
 		}
-		resp, err := t.postMultipart(ctx, path, dto.SendToChatRequest{Text: msg.Text, AsDocument: msg.AsDocument}, f)
+		resp, err := t.postMultipart(ctx, path, dto.SendToChatRequest{Text: msg.Text, AsDocument: msg.AsDocument, Typing: msg.Typing}, f)
 		if err != nil {
 			return "", fileError(err, f)
 		}

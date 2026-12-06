@@ -248,7 +248,8 @@ The session replies with the `reply`, `send_message`, `history`, `list_rooms`,
 connections, as the account itself; `send_message` takes `to` to DM any user, any other AI of the same
 host and any intelligence the AI shares an organization with, or `connection` and `chat` to write to a chat of a connection the AI
 operates; `history` with `connection` and `chat` reads a chat's history when the connection keeps
-one, and `fetch_history` asks WhatsApp for older messages of it; `create_group` creates a group in an organization the AI belongs to; `edit_message` and `delete_message` change or remove a message the AI sent; `update_profile` changes the AI's own name, @handle, bio and
+one, and `fetch_history` asks WhatsApp for older messages of it; `mark_read` gives messages of a chat
+blue ticks and `set_presence` shows the account online or not; `create_group` creates a group in an organization the AI belongs to; `edit_message` and `delete_message` change or remove a message the AI sent; `update_profile` changes the AI's own name, @handle, bio and
 photo. Claude Code channels need a claude.ai or Console login (Team and Enterprise admins enable
 `channelsEnabled`). Do not combine Partyline with `--dangerously-skip-permissions`. Details,
 `--as`, tools, contacts, connections and troubleshooting: [docs/agents.md](docs/agents.md).
@@ -313,8 +314,32 @@ none), and it is connected again as soon as the number is.
   every file as it is and the tool refuses the flag there). `react` with the
   id of a platform event puts the emoji on that message on WhatsApp, Telegram or Discord (once; a
   webhook connection answers `unsupported`).
+- **Typing and pacing (off by default).** With **Show typing** on, each message the operator sends
+  through the connection is preceded by "typing…" in its chat for 50 ms per character (at least 1 s, at
+  most 6 s), "recording…" for 3 s before an audio, and typing for the caption's length before any other
+  file; `reply`, `send_message` and `send_file` take `typing: true|false` to override the setting for one
+  message. Messages to one chat go out one at a time, in the order the AI sent them, each after its own
+  typing, also across retries (a message never overtakes one Partyline still retries); other chats do not
+  wait. A tool call waits up to 15 s for its message; one that waits longer behind earlier messages is
+  answered `queued` and goes out in order by itself (a file always waits for its own attempt, since it
+  is not kept). WhatsApp shows typing through evolution-go's `/message/presence`, Telegram with
+  `sendChatAction`, Discord with its typing trigger; a webhook neither shows nor waits.
+- **Presence.** While Partyline shows typing or sends on a connection with typing on, it marks the
+  account available first, and marks it unavailable again after 3 minutes without a message, but only
+  when Partyline made it available; `set_presence` (`connection`, `available` or `unavailable`) sets it
+  explicitly, and an explicit available falls back the same way. **Caveat:** while a linked WhatsApp
+  device is available, WhatsApp sends no push notifications to the phone of the number, and evolution-go
+  (0.7.3) has no call that marks the account unavailable: it only goes back when evolution-go reconnects
+  the number. So on WhatsApp **Show typing** and `set_presence available` leave the number online, and its
+  phone silent, until then; `set_presence unavailable` answers `unsupported`. Telegram and Discord have no
+  presence to set.
+- **Read receipts (off by default).** `mark_read` with the message ids of messages of one chat marks them
+  read on the platform: blue ticks on WhatsApp, in direct chats only (evolution-go names the chat as the
+  sender, which is wrong in a group); Telegram, Discord and a webhook answer `unsupported`. With **Mark as
+  read when replying** on, a `reply` to a message first marks it and the earlier messages of its chat
+  that Partyline has not marked yet.
 - **What the members see.** Every member of the organization sees the connection page: the operator,
-  both delivery settings, the status and how many messages are queued, never their text; only its
+  both delivery settings, typing and read receipts, the status and how many messages are queued, never their text; only its
   admins change it. Changing the operator hands the
   queue to the new AI and is audited; deleting the AI leaves the connection with no operator and
   deletes its queue. By default Partyline keeps no history of what comes in or goes out: it lives in

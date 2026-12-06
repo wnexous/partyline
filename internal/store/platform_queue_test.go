@@ -38,11 +38,12 @@ func TestPlatformQueueTablesAndColumnsExist(t *testing.T) {
 	require.Equal(t, []string{
 		"seq", "id", "agent_id", "connector_id", "chat_id", "external_id", "sender_id", "sender_name",
 		"trusted", "from_self", "kind", "text", "received_at", "acked_at", "reply_to", "quoted", "quoted_from_self",
-	}, e.columnsOf("platform_items"), "0041 adds the quote columns (QC-01..QC-03)")
+		"marked_read",
+	}, e.columnsOf("platform_items"), "0041 adds the quote columns (QC-01..QC-03), 0043 marked_read (TP-04)")
 	require.Equal(t, []string{"id", "item_id", "sha256", "name", "mime", "size", "status"}, e.columnsOf("platform_attachments"))
 	require.Equal(t, []string{
 		"id", "connector_id", "chat_id", "agent_id", "text", "reply_to_external_id", "status", "attempts",
-		"next_attempt_at", "last_error", "external_id", "created_at", "updated_at", "once",
+		"next_attempt_at", "last_error", "external_id", "created_at", "updated_at", "once", "typing",
 	}, e.columnsOf("platform_sends"))
 	require.Contains(t, e.columnsOf("agents"), "platform_dropped")
 	require.Subset(t, e.columnsOf("connectors"), []string{"deliver", "groups_mentions_only"})

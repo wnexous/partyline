@@ -918,6 +918,12 @@ export const en = {
   "connector.historyOffBody":
     "The chat history this connection keeps is deleted now and cannot be brought back. Nothing is kept from then on.",
   "connector.historyOffConfirm": "Turn off and delete",
+  "connector.typing": "Show typing",
+  "connector.typingHint":
+    "Before each message the AI sends, the chat shows “typing…” (or “recording…” before an audio) for as long as a person would take, and its messages to one chat go out one after the other. On WhatsApp this also shows the number online, which evolution-go cannot undo: until it reconnects the number, its phone gets no push notifications.",
+  "connector.readReceipts": "Mark as read when replying",
+  "connector.readReceiptsHint":
+    "When the AI replies to a message, that message and the earlier ones of its chat get read receipts (blue ticks on WhatsApp, in direct chats only).",
   "connector.saveDelivery": "Save delivery",
   "connector.deliverySaved": "Delivery settings saved",
   "connector.deliveryFailed": "Couldn’t save the delivery settings.",

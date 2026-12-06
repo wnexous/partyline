@@ -27,6 +27,25 @@ func (q *Queries) ClaimPlatformSend(ctx context.Context, arg ClaimPlatformSendPa
 	return result.RowsAffected()
 }
 
+const countEarlierOpenPlatformSends = `-- name: CountEarlierOpenPlatformSends :one
+SELECT COUNT(*) FROM platform_sends
+WHERE chat_id = ?1 AND id < ?2 AND status IN ('pending', 'sending')
+`
+
+type CountEarlierOpenPlatformSendsParams struct {
+	ChatID string
+	ID     string
+}
+
+// TP-02b: the sends to the chat made before this one (ids are time-ordered) that are not over yet: while
+// there is one, this one waits, so that the messages of a chat go out in the order they were sent.
+func (q *Queries) CountEarlierOpenPlatformSends(ctx context.Context, arg CountEarlierOpenPlatformSendsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countEarlierOpenPlatformSends, arg.ChatID, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countSendingPlatformSendsForChat = `-- name: CountSendingPlatformSendsForChat :one
 SELECT COUNT(*) FROM platform_sends WHERE chat_id = ? AND status = 'sending'
 `
@@ -38,6 +57,31 @@ func (q *Queries) CountSendingPlatformSendsForChat(ctx context.Context, chatID s
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const deferPlatformSend = `-- name: DeferPlatformSend :exec
+UPDATE platform_sends
+SET status = 'pending', next_attempt_at = ?, last_error = ?, updated_at = ?
+WHERE id = ?
+`
+
+type DeferPlatformSendParams struct {
+	NextAttemptAt int64
+	LastError     string
+	UpdatedAt     int64
+	ID            string
+}
+
+// TP-02b: a send that may not go out yet, because an earlier send to its chat is not over, waits as a
+// pending send due now, with the reason; it used no attempt.
+func (q *Queries) DeferPlatformSend(ctx context.Context, arg DeferPlatformSendParams) error {
+	_, err := q.db.ExecContext(ctx, deferPlatformSend,
+		arg.NextAttemptAt,
+		arg.LastError,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	return err
 }
 
 const deleteFinishedPlatformSends = `-- name: DeleteFinishedPlatformSends :execrows
@@ -125,7 +169,7 @@ func (q *Queries) FindChatPlatformSendByExternalID(ctx context.Context, arg Find
 }
 
 const getPlatformSend = `-- name: GetPlatformSend :one
-SELECT id, connector_id, chat_id, agent_id, text, reply_to_external_id, status, attempts, next_attempt_at, last_error, external_id, created_at, updated_at, once FROM platform_sends WHERE id = ?
+SELECT id, connector_id, chat_id, agent_id, text, reply_to_external_id, status, attempts, next_attempt_at, last_error, external_id, created_at, updated_at, once, typing FROM platform_sends WHERE id = ?
 `
 
 func (q *Queries) GetPlatformSend(ctx context.Context, id string) (PlatformSend, error) {
@@ -146,14 +190,16 @@ func (q *Queries) GetPlatformSend(ctx context.Context, id string) (PlatformSend,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Once,
+		&i.Typing,
 	)
 	return i, err
 }
 
 const getPlatformSendAttempt = `-- name: GetPlatformSendAttempt :one
-SELECT s.id, s.connector_id, s.chat_id, s.agent_id, s.text, s.reply_to_external_id, s.status, s.attempts, s.next_attempt_at, s.last_error, s.external_id, s.created_at, s.updated_at, s.once,
+SELECT s.id, s.connector_id, s.chat_id, s.agent_id, s.text, s.reply_to_external_id, s.status, s.attempts, s.next_attempt_at, s.last_error, s.external_id, s.created_at, s.updated_at, s.once, s.typing,
        c.external_id AS chat_external_id,
        k.operator_iid AS operator_iid,
+       k.typing AS connector_typing,
        CAST(COALESCE(i.display_name, '') AS TEXT) AS agent_name,
        CAST(COALESCE((SELECT p.sender_id FROM platform_items p
                       WHERE p.chat_id = s.chat_id AND p.external_id <> '' AND p.external_id = s.reply_to_external_id), '') AS TEXT) AS reply_to_sender_id
@@ -168,13 +214,15 @@ type GetPlatformSendAttemptRow struct {
 	PlatformSend    PlatformSend
 	ChatExternalID  string
 	OperatorIid     sql.NullString
+	ConnectorTyping bool
 	AgentName       string
 	ReplyToSenderID string
 }
 
 // Everything one attempt needs besides the send: the platform's id of its chat, the connection's
 // operator now (CID-03), the AI's name (for platforms that carry the author as data) and the
-// sender of the message it quotes, when that message is still in the queue (CID-15).
+// sender of the message it quotes, when that message is still in the queue (CID-15), and whether the
+// connection types now (TP-03a: its account is shown available while it sends).
 func (q *Queries) GetPlatformSendAttempt(ctx context.Context, id string) (GetPlatformSendAttemptRow, error) {
 	row := q.db.QueryRowContext(ctx, getPlatformSendAttempt, id)
 	var i GetPlatformSendAttemptRow
@@ -193,8 +241,10 @@ func (q *Queries) GetPlatformSendAttempt(ctx context.Context, id string) (GetPla
 		&i.PlatformSend.CreatedAt,
 		&i.PlatformSend.UpdatedAt,
 		&i.PlatformSend.Once,
+		&i.PlatformSend.Typing,
 		&i.ChatExternalID,
 		&i.OperatorIid,
+		&i.ConnectorTyping,
 		&i.AgentName,
 		&i.ReplyToSenderID,
 	)
@@ -202,9 +252,9 @@ func (q *Queries) GetPlatformSendAttempt(ctx context.Context, id string) (GetPla
 }
 
 const insertPlatformSend = `-- name: InsertPlatformSend :exec
-INSERT INTO platform_sends (id, connector_id, chat_id, agent_id, text, reply_to_external_id, once, status,
+INSERT INTO platform_sends (id, connector_id, chat_id, agent_id, text, reply_to_external_id, once, typing, status,
                             attempts, next_attempt_at, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, 'sending', 0, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sending', 0, ?, ?, ?)
 `
 
 type InsertPlatformSendParams struct {
@@ -215,6 +265,7 @@ type InsertPlatformSendParams struct {
 	Text              string
 	ReplyToExternalID string
 	Once              bool
+	Typing            bool
 	NextAttemptAt     int64
 	CreatedAt         int64
 	UpdatedAt         int64
@@ -223,6 +274,7 @@ type InsertPlatformSendParams struct {
 // CID-15, CID-16: an AI's answer to a chat of its connection. The row is created already claimed
 // (status sending) by the synchronous attempt that follows, so the retry worker never sends it a
 // second time; next_attempt_at is when it is due if the process dies in between.
+// typing tells whether its attempts show typing first (TP-01b).
 func (q *Queries) InsertPlatformSend(ctx context.Context, arg InsertPlatformSendParams) error {
 	_, err := q.db.ExecContext(ctx, insertPlatformSend,
 		arg.ID,
@@ -232,6 +284,7 @@ func (q *Queries) InsertPlatformSend(ctx context.Context, arg InsertPlatformSend
 		arg.Text,
 		arg.ReplyToExternalID,
 		arg.Once,
+		arg.Typing,
 		arg.NextAttemptAt,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -257,9 +310,11 @@ func (q *Queries) InsertPlatformSendPart(ctx context.Context, arg InsertPlatform
 }
 
 const listDuePlatformSends = `-- name: ListDuePlatformSends :many
-SELECT id, connector_id, chat_id, agent_id, text, reply_to_external_id, status, attempts, next_attempt_at, last_error, external_id, created_at, updated_at, once FROM platform_sends
-WHERE status = 'pending' AND next_attempt_at <= ?1
-ORDER BY next_attempt_at, id
+SELECT s.id, s.connector_id, s.chat_id, s.agent_id, s.text, s.reply_to_external_id, s.status, s.attempts, s.next_attempt_at, s.last_error, s.external_id, s.created_at, s.updated_at, s.once, s.typing FROM platform_sends s
+WHERE s.status = 'pending' AND s.next_attempt_at <= ?1
+  AND NOT EXISTS (SELECT 1 FROM platform_sends e
+                  WHERE e.chat_id = s.chat_id AND e.id < s.id AND e.status IN ('pending', 'sending'))
+ORDER BY s.next_attempt_at, s.id
 LIMIT ?2
 `
 
@@ -268,6 +323,8 @@ type ListDuePlatformSendsParams struct {
 	Limit int64
 }
 
+// TP-02b: the sends due for a retry that are the oldest unfinished send of their chat (ids are
+// time-ordered), so at most one a chat: the messages of a chat go out in the order they were sent.
 func (q *Queries) ListDuePlatformSends(ctx context.Context, arg ListDuePlatformSendsParams) ([]PlatformSend, error) {
 	rows, err := q.db.QueryContext(ctx, listDuePlatformSends, arg.Now, arg.Limit)
 	if err != nil {
@@ -292,6 +349,7 @@ func (q *Queries) ListDuePlatformSends(ctx context.Context, arg ListDuePlatformS
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Once,
+			&i.Typing,
 		); err != nil {
 			return nil, err
 		}
@@ -373,6 +431,61 @@ type MarkPlatformSendSentParams struct {
 func (q *Queries) MarkPlatformSendSent(ctx context.Context, arg MarkPlatformSendSentParams) error {
 	_, err := q.db.ExecContext(ctx, markPlatformSendSent, arg.ExternalID, arg.UpdatedAt, arg.ID)
 	return err
+}
+
+const nextDuePlatformSendOfChat = `-- name: NextDuePlatformSendOfChat :many
+SELECT s.id, s.connector_id, s.chat_id, s.agent_id, s.text, s.reply_to_external_id, s.status, s.attempts, s.next_attempt_at, s.last_error, s.external_id, s.created_at, s.updated_at, s.once, s.typing FROM platform_sends s
+WHERE s.chat_id = ?1 AND s.status = 'pending' AND s.next_attempt_at <= ?2
+  AND NOT EXISTS (SELECT 1 FROM platform_sends e
+                  WHERE e.chat_id = s.chat_id AND e.id < s.id AND e.status IN ('pending', 'sending'))
+ORDER BY s.id
+LIMIT 1
+`
+
+type NextDuePlatformSendOfChatParams struct {
+	ChatID string
+	Now    int64
+}
+
+// TP-02b: the chat's oldest unfinished send when it is due for a retry, so that the worker sends the next
+// message of a chat as soon as the one before went out.
+func (q *Queries) NextDuePlatformSendOfChat(ctx context.Context, arg NextDuePlatformSendOfChatParams) ([]PlatformSend, error) {
+	rows, err := q.db.QueryContext(ctx, nextDuePlatformSendOfChat, arg.ChatID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlatformSend
+	for rows.Next() {
+		var i PlatformSend
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConnectorID,
+			&i.ChatID,
+			&i.AgentID,
+			&i.Text,
+			&i.ReplyToExternalID,
+			&i.Status,
+			&i.Attempts,
+			&i.NextAttemptAt,
+			&i.LastError,
+			&i.ExternalID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Once,
+			&i.Typing,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const requeueSendingPlatformSends = `-- name: RequeueSendingPlatformSends :many

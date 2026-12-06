@@ -138,6 +138,10 @@ type UpdateInput struct {
 	// anything else is a validation error on history_days. Turning it off deletes the connection's
 	// history and a shorter one what falls outside it (CH-03).
 	HistoryDays *int64
+	// Typing and ReadReceipts change whether sends through the connection show typing first (TP-01b) and
+	// whether a reply marks the messages it answers read (TP-04b).
+	Typing       *bool
+	ReadReceipts *bool
 }
 
 // authorize requires the user to hold want on the connection (AD-016): the admins of its organization
@@ -553,6 +557,19 @@ func (s *Service) Update(ctx context.Context, p authn.Principal, id string, in U
 	if days != c.HistoryDays {
 		changed = append(changed, "history_days")
 	}
+	typing, receipts := c.Typing, c.ReadReceipts
+	if in.Typing != nil {
+		typing = *in.Typing
+	}
+	if in.ReadReceipts != nil {
+		receipts = *in.ReadReceipts
+	}
+	if typing != c.Typing {
+		changed = append(changed, "typing")
+	}
+	if receipts != c.ReadReceipts {
+		changed = append(changed, "read_receipts")
+	}
 	// The platform is told whether to send the chats' past by a restart of the connection (CH-10).
 	historyToggled := (days == platform.HistoryOff) != (c.HistoryDays == platform.HistoryOff)
 	toggled := enabled != c.Enabled
@@ -566,6 +583,13 @@ func (s *Service) Update(ctx context.Context, p authn.Principal, id string, in U
 		if deliver != dto.ConnectorDeliver(c.Deliver) || mentionsOnly != c.GroupsMentionsOnly {
 			if err := q.UpdateConnectorDelivery(ctx, db.UpdateConnectorDeliveryParams{
 				Deliver: string(deliver), GroupsMentionsOnly: mentionsOnly, UpdatedAt: s.d.Now().UnixMilli(), ID: id,
+			}); err != nil {
+				return err
+			}
+		}
+		if typing != c.Typing || receipts != c.ReadReceipts {
+			if err := q.UpdateConnectorManners(ctx, db.UpdateConnectorMannersParams{
+				Typing: typing, ReadReceipts: receipts, UpdatedAt: s.d.Now().UnixMilli(), ID: id,
 			}); err != nil {
 				return err
 			}

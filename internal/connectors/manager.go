@@ -27,6 +27,13 @@ var (
 	ErrNotRunning = errors.New("connector is not running")
 	// ErrReactionsUnsupported means the connector's platform cannot send reactions (REACT-01).
 	ErrReactionsUnsupported = errors.New("reactions not supported")
+	// ErrTypingUnsupported means the connector's platform shows no typing (TP-01c): nothing is shown and
+	// nothing waits.
+	ErrTypingUnsupported = errors.New("typing not supported")
+	// ErrPresenceUnsupported means the connector's platform account has no presence to set (TP-03).
+	ErrPresenceUnsupported = errors.New("presence not supported")
+	// ErrReadReceiptsUnsupported means the connector's platform has no read receipts (TP-04a).
+	ErrReadReceiptsUnsupported = errors.New("read receipts not supported")
 	// ErrCannotListChats means the connector's platform cannot list chats (CON-09).
 	ErrCannotListChats = errors.New("connector cannot list chats")
 	// ErrPlatform wraps a failure reported by the platform itself (CON-09: 502); its
@@ -466,6 +473,67 @@ type guardedHook struct {
 
 func (g guardedHook) ReceiveHook(ctx context.Context, req HookRequest) error {
 	return Guard(g.log, "hook", func() error { return g.r.ReceiveHook(ctx, req) })
+}
+
+// Typing shows typing (or recording) in a chat of the running connector for t.Duration and returns when
+// it has passed (TP-01c): ErrNotRunning when it is not running, ErrTypingUnsupported when its platform
+// shows none. Other errors are the platform's, its secrets redacted.
+func (m *Manager) Typing(ctx context.Context, connectorID string, t Typing) error {
+	s := m.current(connectorID)
+	if s == nil {
+		return ErrNotRunning
+	}
+	typist, ok := s.conn.(Typist)
+	if !ok {
+		return ErrTypingUnsupported
+	}
+	return m.capability(s, "typing", func() error { return typist.Typing(ctx, t) })
+}
+
+// SetPresence shows the running connector's account available or not (TP-03): ErrNotRunning when it is not
+// running, ErrPresenceUnsupported when its platform has no presence, an *UnsupportedError when it cannot
+// set this one, and a platform failure wrapping ErrPlatform.
+func (m *Manager) SetPresence(ctx context.Context, connectorID string, available bool) error {
+	s := m.current(connectorID)
+	if s == nil {
+		return ErrNotRunning
+	}
+	p, ok := s.conn.(Presencer)
+	if !ok {
+		return ErrPresenceUnsupported
+	}
+	return m.capability(s, "presence", func() error { return p.SetPresence(ctx, available) })
+}
+
+// MarkRead marks messages of a chat of the running connector read (TP-04a): ErrNotRunning when it is not
+// running, ErrReadReceiptsUnsupported when its platform has no read receipts, an *UnsupportedError when it
+// has none in this chat, and a platform failure wrapping ErrPlatform.
+func (m *Manager) MarkRead(ctx context.Context, connectorID string, r ReadReceipt) error {
+	s := m.current(connectorID)
+	if s == nil {
+		return ErrNotRunning
+	}
+	marker, ok := s.conn.(ReadMarker)
+	if !ok {
+		return ErrReadReceiptsUnsupported
+	}
+	return m.capability(s, "mark read", func() error { return marker.MarkRead(ctx, r) })
+}
+
+// capability calls an optional capability of a running connector, guarded: an *UnsupportedError keeps its
+// reason, any other failure is logged and wraps ErrPlatform, secrets redacted either way.
+func (m *Manager) capability(s *supervisor, what string, fn func() error) error {
+	err := Guard(s.log, what, fn)
+	var unsupported *UnsupportedError
+	switch {
+	case err == nil, errors.Is(err, ErrPanic):
+		return err
+	case errors.As(err, &unsupported):
+		return &UnsupportedError{Reason: Redact(unsupported.Reason, s.secrets)}
+	}
+	detail := Redact(err.Error(), s.secrets)
+	m.d.Logger.Warn("connectors: "+what+" failed", "connector_id", s.id, "err", detail)
+	return fmt.Errorf("%w: %s", ErrPlatform, detail)
 }
 
 // FetchHistory asks the running connector's platform for the past of a chat (CH-08): ErrNotRunning when

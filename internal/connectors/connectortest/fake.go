@@ -43,7 +43,8 @@ type Fake struct {
 }
 
 // WithoutReactions makes instances created from now on lack connectors.Reactor, like a
-// platform without reactions.
+// platform without reactions, and the other optional capabilities (history, typing, presence, read
+// receipts) too.
 func (f *Fake) WithoutReactions() {
 	f.mu.Lock()
 	f.noReact = true
@@ -94,6 +95,7 @@ func (f *Fake) newInstance(cfg connectors.Config, d connectors.Deps) (connectors
 		ID: d.ID, Config: cfg, Deps: d,
 		runs: make(chan struct{}, 64), stops: make(chan struct{}, 64), fail: make(chan error, 64), crash: make(chan any, 64),
 		sends: make(chan connectors.Outbound, 64), sending: make(chan struct{}, 64), reacts: make(chan connectors.Reaction, 64),
+		m: manners{typed: make(chan connectors.Typing, 64)},
 	}
 	f.mu.Lock()
 	f.instances[d.ID] = inst
@@ -169,6 +171,9 @@ type Instance struct {
 	fetches  []connectors.HistoryRequest
 	fetchErr error
 
+	// m fakes typing, presence and read receipts (manners.go).
+	m manners
+
 	runs    chan struct{}
 	stops   chan struct{}
 	fail    chan error
@@ -243,6 +248,7 @@ func (i *Instance) Send(ctx context.Context, m connectors.Outbound) (string, err
 	i.mu.Lock()
 	i.sent = append(i.sent, m)
 	i.mu.Unlock()
+	i.m.note("send " + m.ChatID + " " + m.Text)
 	if m.Created != nil && !quiet {
 		m.Created(id)
 		for p := 1; p <= parts; p++ {

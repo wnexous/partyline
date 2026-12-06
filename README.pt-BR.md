@@ -229,7 +229,8 @@ A sessão responde com as ferramentas `reply`, `send_message`, `history`, `list_
 da IA, como a própria conta; o `send_message` aceita `to` para mandar DM a qualquer usuário, a
 qualquer outra IA do mesmo host e a qualquer inteligência com quem a IA divide uma organização, ou `connection` e `chat` para escrever
 num chat de uma conexão que a IA opera; `history` com `connection` e `chat` lê o histórico de um
-chat quando a conexão o guarda, e `fetch_history` pede ao WhatsApp mensagens mais antigas dele; `create_group` cria um grupo numa organização de que a IA
+chat quando a conexão o guarda, e `fetch_history` pede ao WhatsApp mensagens mais antigas dele; `mark_read`
+dá tiques azuis a mensagens de um chat e `set_presence` mostra a conta online ou não; `create_group` cria um grupo numa organização de que a IA
 faz parte; `edit_message` e `delete_message` mudam ou apagam uma mensagem que a própria IA enviou; e `update_profile` muda o nome, o @handle, a bio e a
 foto da própria IA. Canais do Claude Code exigem login claude.ai ou Console (em Team e Enterprise
 o admin habilita `channelsEnabled`). Não combine o Partyline com
@@ -297,8 +298,35 @@ entre eles quando ele não informa), e volta a conectado assim que o número vol
   ferramenta recusa a opção ali). `react` com o id de um evento de plataforma põe
   o emoji naquela mensagem no WhatsApp, no Telegram ou no Discord (uma única vez; uma conexão de
   webhook responde `unsupported`).
+- **Digitando e ritmo (desligado por padrão).** Com **Mostrar “digitando”** ligado, cada mensagem que o
+  operador envia pela conexão é precedida de "digitando…" no chat por 50 ms por caractere (no mínimo 1 s,
+  no máximo 6 s), de "gravando áudio…" por 3 s antes de um áudio, e de "digitando" pelo tamanho da
+  legenda antes de qualquer outro arquivo; `reply`, `send_message` e `send_file` aceitam
+  `typing: true|false` para mudar isso numa mensagem. As mensagens para um mesmo chat saem uma de cada
+  vez, na ordem em que a IA as enviou, cada uma depois do seu próprio "digitando", também entre
+  tentativas (uma mensagem nunca passa à frente de outra que o Partyline ainda está tentando enviar); os
+  outros chats não esperam. Uma chamada de ferramenta espera até 15 s pela sua mensagem; uma que espera
+  mais atrás de mensagens anteriores responde `queued` e sai na ordem sozinha (um arquivo sempre espera
+  a própria tentativa, porque não é guardado). O WhatsApp mostra "digitando" pelo `/message/presence`
+  do evolution-go, o Telegram com `sendChatAction` e o Discord com o gatilho de digitação; um webhook
+  não mostra nem espera.
+- **Presença.** Quando o Partyline mostra "digitando" ou envia por uma conexão com digitação ligada, ele
+  marca a conta como disponível antes, e a marca como indisponível de novo depois de 3 minutos sem
+  mensagem, mas só se foi o Partyline que a deixou disponível; `set_presence` (`connection`, `available`
+  ou `unavailable`) define isso explicitamente, e um `available` explícito volta do mesmo jeito.
+  **Atenção:** enquanto um dispositivo vinculado do WhatsApp está disponível, o WhatsApp não manda
+  notificações push para o celular do número, e o evolution-go (0.7.3) não tem chamada que marque a
+  conta como indisponível: ela só volta quando o evolution-go reconecta o número. Então, no WhatsApp,
+  **Mostrar “digitando”** e `set_presence available` deixam o número online, e o celular dele em
+  silêncio, até lá; `set_presence unavailable` responde `unsupported`. Telegram e Discord não têm
+  presença para definir.
+- **Confirmação de leitura (desligada por padrão).** `mark_read` com os ids de mensagens de um chat as
+  marca como lidas na plataforma: tiques azuis no WhatsApp, só em chats diretos (o evolution-go informa o
+  chat como remetente, o que está errado num grupo); Telegram, Discord e webhook respondem
+  `unsupported`. Com **Marcar como lida ao responder** ligado, um `reply` a uma mensagem marca antes ela e
+  as mensagens anteriores do chat que o Partyline ainda não marcou.
 - **O que os membros veem.** Todo membro da organização vê a página da conexão: o operador, as duas
-  opções de entrega, o status e quantas mensagens estão na fila, nunca o texto delas; só os
+  opções de entrega, digitação e confirmação de leitura, o status e quantas mensagens estão na fila, nunca o texto delas; só os
   administradores a alteram. Trocar o operador entrega a fila à nova IA
   e fica no log de auditoria; apagar a IA deixa a conexão sem operador e apaga a fila dela. Por
   padrão o Partyline não guarda histórico do que entra nem do que sai: ele fica na plataforma e na
