@@ -64,3 +64,8 @@ SELECT operator_iid FROM connectors WHERE id = ?;
 -- CID-12, CID-27: which chats of the connection are delivered, and whether a group message needs a
 -- mention of the account or a reply to it.
 UPDATE connectors SET deliver = ?, groups_mentions_only = ?, updated_at = ? WHERE id = ?;
+
+-- name: UpdateConnectorManners :exec
+-- TP-01b, TP-04b: whether sends through the connection show typing first and whether a reply marks the
+-- messages it answers read.
+UPDATE connectors SET typing = ?, read_receipts = ?, updated_at = ? WHERE id = ?;

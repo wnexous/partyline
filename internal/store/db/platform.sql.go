@@ -226,7 +226,7 @@ func (q *Queries) GetPlatformDropped(ctx context.Context, id string) (int64, err
 }
 
 const getPlatformItemForAgent = `-- name: GetPlatformItemForAgent :one
-SELECT i.seq, i.id, i.agent_id, i.connector_id, i.chat_id, i.external_id, i.sender_id, i.sender_name, i.trusted, i.from_self, i.kind, i.text, i.received_at, i.acked_at, i.reply_to, i.quoted, i.quoted_from_self, c.title AS chat_title, c.kind AS chat_kind, k.kind AS platform
+SELECT i.seq, i.id, i.agent_id, i.connector_id, i.chat_id, i.external_id, i.sender_id, i.sender_name, i.trusted, i.from_self, i.kind, i.text, i.received_at, i.acked_at, i.reply_to, i.quoted, i.quoted_from_self, i.marked_read, c.title AS chat_title, c.kind AS chat_kind, k.kind AS platform
 FROM platform_items i
 JOIN chats c ON c.id = i.chat_id
 JOIN connectors k ON k.id = i.connector_id
@@ -267,6 +267,7 @@ func (q *Queries) GetPlatformItemForAgent(ctx context.Context, arg GetPlatformIt
 		&i.PlatformItem.ReplyTo,
 		&i.PlatformItem.Quoted,
 		&i.PlatformItem.QuotedFromSelf,
+		&i.PlatformItem.MarkedRead,
 		&i.ChatTitle,
 		&i.ChatKind,
 		&i.Platform,
@@ -515,7 +516,7 @@ func (q *Queries) ListPlatformAttachmentsForItems(ctx context.Context, itemIds [
 }
 
 const listUnackedPlatformItems = `-- name: ListUnackedPlatformItems :many
-SELECT i.seq, i.id, i.agent_id, i.connector_id, i.chat_id, i.external_id, i.sender_id, i.sender_name, i.trusted, i.from_self, i.kind, i.text, i.received_at, i.acked_at, i.reply_to, i.quoted, i.quoted_from_self, c.title AS chat_title, c.kind AS chat_kind, k.kind AS platform
+SELECT i.seq, i.id, i.agent_id, i.connector_id, i.chat_id, i.external_id, i.sender_id, i.sender_name, i.trusted, i.from_self, i.kind, i.text, i.received_at, i.acked_at, i.reply_to, i.quoted, i.quoted_from_self, i.marked_read, c.title AS chat_title, c.kind AS chat_kind, k.kind AS platform
 FROM platform_items i
 JOIN chats c ON c.id = i.chat_id
 JOIN connectors k ON k.id = i.connector_id
@@ -566,6 +567,7 @@ func (q *Queries) ListUnackedPlatformItems(ctx context.Context, arg ListUnackedP
 			&i.PlatformItem.ReplyTo,
 			&i.PlatformItem.Quoted,
 			&i.PlatformItem.QuotedFromSelf,
+			&i.PlatformItem.MarkedRead,
 			&i.ChatTitle,
 			&i.ChatKind,
 			&i.Platform,
@@ -581,6 +583,79 @@ func (q *Queries) ListUnackedPlatformItems(ctx context.Context, arg ListUnackedP
 		return nil, err
 	}
 	return items, nil
+}
+
+const listUnreadPlatformItemsThrough = `-- name: ListUnreadPlatformItemsThrough :many
+SELECT id, external_id, sender_id FROM platform_items
+WHERE agent_id = ?1 AND chat_id = ?2 AND seq <= ?3
+  AND from_self = 0 AND external_id <> '' AND marked_read = 0
+  AND kind NOT IN ('reaction', 'edit', 'revoke')
+ORDER BY seq DESC
+LIMIT ?4
+`
+
+type ListUnreadPlatformItemsThroughParams struct {
+	AgentID string
+	ChatID  string
+	Seq     int64
+	Limit   int64
+}
+
+type ListUnreadPlatformItemsThroughRow struct {
+	ID         string
+	ExternalID string
+	SenderID   string
+}
+
+// TP-04b: the messages of the chat in the AI's queue, up to and including the one at seq, that people
+// wrote (not the account itself), that have a platform id and that Partyline has not marked read yet,
+// newest first. Reactions, edits and deletes are no messages to mark.
+func (q *Queries) ListUnreadPlatformItemsThrough(ctx context.Context, arg ListUnreadPlatformItemsThroughParams) ([]ListUnreadPlatformItemsThroughRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnreadPlatformItemsThrough,
+		arg.AgentID,
+		arg.ChatID,
+		arg.Seq,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnreadPlatformItemsThroughRow
+	for rows.Next() {
+		var i ListUnreadPlatformItemsThroughRow
+		if err := rows.Scan(&i.ID, &i.ExternalID, &i.SenderID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markPlatformItemsRead = `-- name: MarkPlatformItemsRead :exec
+UPDATE platform_items SET marked_read = 1 WHERE id IN (/*SLICE:ids*/?)
+`
+
+// TP-04: Partyline marked these items read on the platform.
+func (q *Queries) MarkPlatformItemsRead(ctx context.Context, ids []string) error {
+	query := markPlatformItemsRead
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
 }
 
 const movePlatformItems = `-- name: MovePlatformItems :execrows

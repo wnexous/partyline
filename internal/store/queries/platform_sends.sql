@@ -2,9 +2,10 @@
 -- CID-15, CID-16: an AI's answer to a chat of its connection. The row is created already claimed
 -- (status sending) by the synchronous attempt that follows, so the retry worker never sends it a
 -- second time; next_attempt_at is when it is due if the process dies in between.
-INSERT INTO platform_sends (id, connector_id, chat_id, agent_id, text, reply_to_external_id, once, status,
+-- typing tells whether its attempts show typing first (TP-01b).
+INSERT INTO platform_sends (id, connector_id, chat_id, agent_id, text, reply_to_external_id, once, typing, status,
                             attempts, next_attempt_at, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, 'sending', 0, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sending', 0, ?, ?, ?);
 
 -- name: GetPlatformSend :one
 SELECT * FROM platform_sends WHERE id = ?;
@@ -12,10 +13,12 @@ SELECT * FROM platform_sends WHERE id = ?;
 -- name: GetPlatformSendAttempt :one
 -- Everything one attempt needs besides the send: the platform's id of its chat, the connection's
 -- operator now (CID-03), the AI's name (for platforms that carry the author as data) and the
--- sender of the message it quotes, when that message is still in the queue (CID-15).
+-- sender of the message it quotes, when that message is still in the queue (CID-15), and whether the
+-- connection types now (TP-03a: its account is shown available while it sends).
 SELECT sqlc.embed(s),
        c.external_id AS chat_external_id,
        k.operator_iid AS operator_iid,
+       k.typing AS connector_typing,
        CAST(COALESCE(i.display_name, '') AS TEXT) AS agent_name,
        CAST(COALESCE((SELECT p.sender_id FROM platform_items p
                       WHERE p.chat_id = s.chat_id AND p.external_id <> '' AND p.external_id = s.reply_to_external_id), '') AS TEXT) AS reply_to_sender_id
@@ -26,10 +29,24 @@ LEFT JOIN intelligences i ON i.id = s.agent_id
 WHERE s.id = ?;
 
 -- name: ListDuePlatformSends :many
-SELECT * FROM platform_sends
-WHERE status = 'pending' AND next_attempt_at <= sqlc.arg(now)
-ORDER BY next_attempt_at, id
+-- TP-02b: the sends due for a retry that are the oldest unfinished send of their chat (ids are
+-- time-ordered), so at most one a chat: the messages of a chat go out in the order they were sent.
+SELECT s.* FROM platform_sends s
+WHERE s.status = 'pending' AND s.next_attempt_at <= sqlc.arg(now)
+  AND NOT EXISTS (SELECT 1 FROM platform_sends e
+                  WHERE e.chat_id = s.chat_id AND e.id < s.id AND e.status IN ('pending', 'sending'))
+ORDER BY s.next_attempt_at, s.id
 LIMIT sqlc.arg(limit);
+
+-- name: NextDuePlatformSendOfChat :many
+-- TP-02b: the chat's oldest unfinished send when it is due for a retry, so that the worker sends the next
+-- message of a chat as soon as the one before went out.
+SELECT s.* FROM platform_sends s
+WHERE s.chat_id = sqlc.arg(chat_id) AND s.status = 'pending' AND s.next_attempt_at <= sqlc.arg(now)
+  AND NOT EXISTS (SELECT 1 FROM platform_sends e
+                  WHERE e.chat_id = s.chat_id AND e.id < s.id AND e.status IN ('pending', 'sending'))
+ORDER BY s.id
+LIMIT 1;
 
 -- name: ClaimPlatformSend :execrows
 UPDATE platform_sends SET status = 'sending', updated_at = ? WHERE id = ? AND status = 'pending';
@@ -52,6 +69,19 @@ WHERE id = ?;
 UPDATE platform_sends
 SET status = 'failed', attempts = ?, last_error = ?, text = '', updated_at = ?
 WHERE id = ?;
+
+-- name: DeferPlatformSend :exec
+-- TP-02b: a send that may not go out yet, because an earlier send to its chat is not over, waits as a
+-- pending send due now, with the reason; it used no attempt.
+UPDATE platform_sends
+SET status = 'pending', next_attempt_at = ?, last_error = ?, updated_at = ?
+WHERE id = ?;
+
+-- name: CountEarlierOpenPlatformSends :one
+-- TP-02b: the sends to the chat made before this one (ids are time-ordered) that are not over yet: while
+-- there is one, this one waits, so that the messages of a chat go out in the order they were sent.
+SELECT COUNT(*) FROM platform_sends
+WHERE chat_id = sqlc.arg(chat_id) AND id < sqlc.arg(id) AND status IN ('pending', 'sending');
 
 -- name: RequeueSendingPlatformSends :many
 -- Sends a previous process left in flight are due again, except those that are attempted once (a

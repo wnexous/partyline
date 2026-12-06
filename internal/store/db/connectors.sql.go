@@ -84,7 +84,7 @@ func (q *Queries) DeleteConnectorChatMemberships(ctx context.Context, connectorI
 }
 
 const getConnector = `-- name: GetConnector :one
-SELECT id, owner_id, kind, name, config_json, secrets_enc, enabled, status, last_error, created_at, updated_at, auto_route_room_id, operator_iid, account_label, deliver, groups_mentions_only, org_id, history_days FROM connectors WHERE id = ?
+SELECT id, owner_id, kind, name, config_json, secrets_enc, enabled, status, last_error, created_at, updated_at, auto_route_room_id, operator_iid, account_label, deliver, groups_mentions_only, org_id, history_days, typing, read_receipts FROM connectors WHERE id = ?
 `
 
 func (q *Queries) GetConnector(ctx context.Context, id string) (Connector, error) {
@@ -109,6 +109,8 @@ func (q *Queries) GetConnector(ctx context.Context, id string) (Connector, error
 		&i.GroupsMentionsOnly,
 		&i.OrgID,
 		&i.HistoryDays,
+		&i.Typing,
+		&i.ReadReceipts,
 	)
 	return i, err
 }
@@ -126,7 +128,7 @@ func (q *Queries) GetConnectorOperator(ctx context.Context, id string) (sql.Null
 }
 
 const getConnectorWithOwner = `-- name: GetConnectorWithOwner :one
-SELECT c.id, c.owner_id, c.kind, c.name, c.config_json, c.secrets_enc, c.enabled, c.status, c.last_error, c.created_at, c.updated_at, c.auto_route_room_id, c.operator_iid, c.account_label, c.deliver, c.groups_mentions_only, c.org_id, c.history_days, u.username AS owner_username,
+SELECT c.id, c.owner_id, c.kind, c.name, c.config_json, c.secrets_enc, c.enabled, c.status, c.last_error, c.created_at, c.updated_at, c.auto_route_room_id, c.operator_iid, c.account_label, c.deliver, c.groups_mentions_only, c.org_id, c.history_days, c.typing, c.read_receipts, u.username AS owner_username,
        CAST(COALESCE(ui.display_name, '') AS TEXT) AS owner_display_name
 FROM connectors c JOIN users u ON u.id = c.owner_id
 LEFT JOIN intelligences ui ON ui.id = u.id
@@ -161,6 +163,8 @@ func (q *Queries) GetConnectorWithOwner(ctx context.Context, id string) (GetConn
 		&i.Connector.GroupsMentionsOnly,
 		&i.Connector.OrgID,
 		&i.Connector.HistoryDays,
+		&i.Connector.Typing,
+		&i.Connector.ReadReceipts,
 		&i.OwnerUsername,
 		&i.OwnerDisplayName,
 	)
@@ -168,7 +172,7 @@ func (q *Queries) GetConnectorWithOwner(ctx context.Context, id string) (GetConn
 }
 
 const listConnectorsOfMember = `-- name: ListConnectorsOfMember :many
-SELECT c.id, c.owner_id, c.kind, c.name, c.config_json, c.secrets_enc, c.enabled, c.status, c.last_error, c.created_at, c.updated_at, c.auto_route_room_id, c.operator_iid, c.account_label, c.deliver, c.groups_mentions_only, c.org_id, c.history_days, u.username AS owner_username,
+SELECT c.id, c.owner_id, c.kind, c.name, c.config_json, c.secrets_enc, c.enabled, c.status, c.last_error, c.created_at, c.updated_at, c.auto_route_room_id, c.operator_iid, c.account_label, c.deliver, c.groups_mentions_only, c.org_id, c.history_days, c.typing, c.read_receipts, u.username AS owner_username,
        CAST(COALESCE(ui.display_name, '') AS TEXT) AS owner_display_name,
        m.permission
 FROM connectors c
@@ -215,6 +219,8 @@ func (q *Queries) ListConnectorsOfMember(ctx context.Context, iid string) ([]Lis
 			&i.Connector.GroupsMentionsOnly,
 			&i.Connector.OrgID,
 			&i.Connector.HistoryDays,
+			&i.Connector.Typing,
+			&i.Connector.ReadReceipts,
 			&i.OwnerUsername,
 			&i.OwnerDisplayName,
 			&i.Permission,
@@ -233,7 +239,7 @@ func (q *Queries) ListConnectorsOfMember(ctx context.Context, iid string) ([]Lis
 }
 
 const listConnectorsOperatedBy = `-- name: ListConnectorsOperatedBy :many
-SELECT id, owner_id, kind, name, config_json, secrets_enc, enabled, status, last_error, created_at, updated_at, auto_route_room_id, operator_iid, account_label, deliver, groups_mentions_only, org_id, history_days FROM connectors WHERE operator_iid = ? ORDER BY name, id
+SELECT id, owner_id, kind, name, config_json, secrets_enc, enabled, status, last_error, created_at, updated_at, auto_route_room_id, operator_iid, account_label, deliver, groups_mentions_only, org_id, history_days, typing, read_receipts FROM connectors WHERE operator_iid = ? ORDER BY name, id
 `
 
 // The connectors an AI operates (CID-01, ACC-07).
@@ -265,6 +271,8 @@ func (q *Queries) ListConnectorsOperatedBy(ctx context.Context, operatorIid sql.
 			&i.GroupsMentionsOnly,
 			&i.OrgID,
 			&i.HistoryDays,
+			&i.Typing,
+			&i.ReadReceipts,
 		); err != nil {
 			return nil, err
 		}
@@ -391,6 +399,29 @@ func (q *Queries) UpdateConnectorDelivery(ctx context.Context, arg UpdateConnect
 	_, err := q.db.ExecContext(ctx, updateConnectorDelivery,
 		arg.Deliver,
 		arg.GroupsMentionsOnly,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	return err
+}
+
+const updateConnectorManners = `-- name: UpdateConnectorManners :exec
+UPDATE connectors SET typing = ?, read_receipts = ?, updated_at = ? WHERE id = ?
+`
+
+type UpdateConnectorMannersParams struct {
+	Typing       bool
+	ReadReceipts bool
+	UpdatedAt    int64
+	ID           string
+}
+
+// TP-01b, TP-04b: whether sends through the connection show typing first and whether a reply marks the
+// messages it answers read.
+func (q *Queries) UpdateConnectorManners(ctx context.Context, arg UpdateConnectorMannersParams) error {
+	_, err := q.db.ExecContext(ctx, updateConnectorManners,
+		arg.Typing,
+		arg.ReadReceipts,
 		arg.UpdatedAt,
 		arg.ID,
 	)

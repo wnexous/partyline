@@ -119,3 +119,18 @@ SELECT EXISTS (
 -- acknowledged and not yet purged; a message without a platform id is never one.
 SELECT id, from_self FROM platform_items
 WHERE connector_id = ? AND chat_id = ? AND external_id = ? AND external_id <> '';
+
+-- name: ListUnreadPlatformItemsThrough :many
+-- TP-04b: the messages of the chat in the AI's queue, up to and including the one at seq, that people
+-- wrote (not the account itself), that have a platform id and that Partyline has not marked read yet,
+-- newest first. Reactions, edits and deletes are no messages to mark.
+SELECT id, external_id, sender_id FROM platform_items
+WHERE agent_id = sqlc.arg(agent_id) AND chat_id = sqlc.arg(chat_id) AND seq <= sqlc.arg(seq)
+  AND from_self = 0 AND external_id <> '' AND marked_read = 0
+  AND kind NOT IN ('reaction', 'edit', 'revoke')
+ORDER BY seq DESC
+LIMIT sqlc.arg(limit);
+
+-- name: MarkPlatformItemsRead :exec
+-- TP-04: Partyline marked these items read on the platform.
+UPDATE platform_items SET marked_read = 1 WHERE id IN (sqlc.slice(ids));

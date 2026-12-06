@@ -216,6 +216,8 @@ type Connector struct {
 	GroupsMentionsOnly bool
 	OrgID              sql.NullString
 	HistoryDays        int64
+	Typing             bool
+	ReadReceipts       bool
 }
 
 type DeviceCodeAttempt struct {
@@ -424,6 +426,7 @@ type PlatformItem struct {
 	ReplyTo        string
 	Quoted         string
 	QuotedFromSelf bool
+	MarkedRead     bool
 }
 
 type PlatformSend struct {
@@ -441,6 +444,7 @@ type PlatformSend struct {
 	CreatedAt         int64
 	UpdatedAt         int64
 	Once              bool
+	Typing            bool
 }
 
 type PlatformSendPart struct {
