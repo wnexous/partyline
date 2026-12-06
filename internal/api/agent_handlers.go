@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -65,6 +66,8 @@ func (s *server) agentAPIRoutes(mux *http.ServeMux) {
 	s.handle(mux, "GET /api/v1/agent/connections/{id}/chats/{chat}/history", s.agentOnly(s.chatHistory))
 	s.handle(mux, "POST /api/v1/agent/connections/{id}/chats/{chat}/history/fetch", s.agentOnly(s.fetchChatHistory))
 	s.handle(mux, "POST /api/v1/agent/messages/{id}/react", s.agentOnly(s.agentReact))
+	s.handle(mux, "POST /api/v1/agent/messages/read", s.agentOnly(s.agentMarkRead))
+	s.handle(mux, "POST /api/v1/agent/connections/{id}/presence", s.agentOnly(s.agentSetPresence))
 	s.handle(mux, "GET /api/v1/agent/attachments/{id}", s.agentOnly(s.agentAttachment))
 	s.handle(mux, "POST /api/v1/agent/register", s.agentRegister)
 	s.handle(mux, "GET /api/v1/agent/pending", agentPendingGone)
@@ -741,7 +744,9 @@ func (s *server) agentReply(w http.ResponseWriter, r *http.Request, p authn.Prin
 // message (CID-15). A message that is not in the AI's own queue, another AI's included, is unknown
 // (404). The answer is 201 with the state of the send when the platform took the text, and 202 when it
 // did not yet: the state is pending, carries the reason and Partyline retries (CID-18). With quote false
-// the text goes to the same chat without quoting the message (CID-34).
+// the text goes to the same chat without quoting the message (CID-34). typing overrides the connection's
+// typing setting (TP-01b); with read_receipts on, the message and the earlier ones of its chat are marked
+// read first (TP-04b).
 func (s *server) replyOnConnection(w http.ResponseWriter, r *http.Request, p authn.Principal, id string, req dto.ReplyRequest) error {
 	if s.Platform == nil || s.Sends == nil {
 		return errMessageNotFound
@@ -753,10 +758,16 @@ func (s *server) replyOnConnection(w http.ResponseWriter, r *http.Request, p aut
 	if err != nil {
 		return err
 	}
-	in := connectors.SendInput{AgentID: p.AgentID, ConnectorID: ev.ConnectionID, ChatID: ev.ChatID, Text: req.Text, ReplyTo: ev.ExternalID}
+	in := connectors.SendInput{AgentID: p.AgentID, ConnectorID: ev.ConnectionID, ChatID: ev.ChatID, Text: req.Text, ReplyTo: ev.ExternalID, Typing: req.Typing}
 	if req.Quote != nil && !*req.Quote {
 		in.ReplyTo = ""
 	}
+	if err := s.Sends.Check(r.Context(), in); err != nil {
+		return err
+	}
+	// TP-04b: the message answered, and the earlier ones of its chat, get their blue ticks before the
+	// answer types, when the connection's read_receipts is on.
+	s.Sends.MarkReadThrough(r.Context(), p.AgentID, ev.ConnectionID, ev.ChatID, ev.Seq)
 	return s.sendOnConnection(w, r, p, in)
 }
 
@@ -864,7 +875,7 @@ func (s *server) agentConnectionSend(w http.ResponseWriter, r *http.Request, p a
 		return err // access.ErrNotFound: the AI is no member of its organization (or it does not exist)
 	}
 	in := connectors.SendInput{AgentID: p.AgentID, ConnectorID: connectionID, ChatID: r.PathValue("chat"),
-		Text: rooms.NumberedOptions(req.Text, req.QuickReplies)}
+		Text: rooms.NumberedOptions(req.Text, req.QuickReplies), Typing: req.Typing}
 	uploadIDs, asDocument := req.UploadIDs, req.AsDocument
 	if upload {
 		// A caption and a file, read after the AI is known to belong to the connection's organization (CID-32).
@@ -873,7 +884,7 @@ func (s *server) agentConnectionSend(w http.ResponseWriter, r *http.Request, p a
 		if err != nil {
 			return err
 		}
-		in.Text, in.File, uploadIDs, asDocument = form.text, form.file, form.uploadIDs, form.asDocument
+		in.Text, in.File, uploadIDs, asDocument, in.Typing = form.text, form.file, form.uploadIDs, form.asDocument, form.typing
 	}
 	if asDocument && in.File == nil && len(uploadIDs) == 0 {
 		return errDocumentNoFile
@@ -940,6 +951,7 @@ type connectionForm struct {
 	file       *connectors.SendFile
 	uploadIDs  []string
 	asDocument bool
+	typing     *bool
 	temp       string
 }
 
@@ -988,7 +1000,7 @@ func (s *server) readConnectionUpload(r *http.Request, connectionID string) (for
 			if err := json.Unmarshal(data, &req); err != nil {
 				return form, httpx.NewError(http.StatusBadRequest, dto.ErrorCodeInvalid, "malformed message part")
 			}
-			form.text, form.uploadIDs, form.asDocument = req.Text, req.UploadIDs, req.AsDocument
+			form.text, form.uploadIDs, form.asDocument, form.typing = req.Text, req.UploadIDs, req.AsDocument, req.Typing
 		case dto.MultipartFileField:
 			if form.file != nil {
 				return form, errOneFile
@@ -1055,7 +1067,7 @@ func (s *server) spool(part io.Reader, platformMax int64) (string, int64, error)
 }
 
 // writePlatformSend answers an AI's send through a connection: 201 when the platform took it, 202
-// when it is still pending (CID-18).
+// when it is still pending (CID-18) or queued behind earlier messages to its chat (TP-02c).
 func writePlatformSend(w http.ResponseWriter, res dto.PlatformSendResult) {
 	status := http.StatusCreated
 	if res.Status != dto.PlatformSendStatusSent {
@@ -1122,5 +1134,79 @@ func (s *server) agentReact(w http.ResponseWriter, r *http.Request, p authn.Prin
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusCreated, agentPosted(m))
+	return nil
+}
+
+// errReadOneChat refuses a mark_read that names messages of several chats (TP-04a).
+var errReadOneChat = httpx.Invalid(map[string]string{"message_ids": "must be messages of one chat of a connection"})
+
+// agentMarkRead marks messages that arrived on a connection the AI operates read on the platform (TP-04a):
+// 1 to 100 message_ids of the AI's own queue, all of one chat. A message_id that is not one of them is 404;
+// messages of several chats are 422; a platform without read receipts (or a chat where it has none) is 422
+// unsupported with why; a platform that refuses is 502.
+func (s *server) agentMarkRead(w http.ResponseWriter, r *http.Request, p authn.Principal) error {
+	var req dto.MarkPlatformReadRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	if len(req.MessageIDs) == 0 || len(req.MessageIDs) > connectors.MaxMarkRead {
+		return httpx.Invalid(map[string]string{"message_ids": fmt.Sprintf("must name 1 to %d messages", connectors.MaxMarkRead)})
+	}
+	if s.Platform == nil || s.Sends == nil {
+		return errMessageNotFound
+	}
+	var in connectors.ReadInput
+	for _, id := range req.MessageIDs {
+		ev, err := s.Platform.Get(r.Context(), p.AgentID, strings.TrimSpace(id))
+		if errors.Is(err, platform.ErrNotFound) {
+			return httpx.NewError(http.StatusNotFound, dto.ErrorCodeNotFound, "message not found: "+id+" (mark_read takes messages from your connections)")
+		}
+		if err != nil {
+			return err
+		}
+		if in.ConnectorID == "" {
+			in = connectors.ReadInput{AgentID: p.AgentID, ConnectorID: ev.ConnectionID, ChatID: ev.ChatID}
+		}
+		if ev.ConnectionID != in.ConnectorID || ev.ChatID != in.ChatID {
+			return errReadOneChat
+		}
+		in.Items = append(in.Items, connectors.ReadItem{ID: ev.ID, ExternalID: ev.ExternalID, SenderID: ev.SenderID, FromSelf: ev.FromSelf})
+	}
+	n, err := s.Sends.MarkRead(r.Context(), in)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, dto.MarkPlatformReadResult{Marked: n})
+	return nil
+}
+
+// agentSetPresence shows the account of a connection the AI operates available or unavailable (TP-03b). An
+// available account falls back to unavailable after connectors.PresenceIdle without a send. A state other
+// than available or unavailable is 422; a platform without presence, or one that cannot set this state
+// (WhatsApp cannot go unavailable through evolution-go), is 422 unsupported with why.
+func (s *server) agentSetPresence(w http.ResponseWriter, r *http.Request, p authn.Principal) error {
+	var req dto.SetPresenceRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	if req.State != dto.PresenceAvailable && req.State != dto.PresenceUnavailable {
+		return httpx.Invalid(map[string]string{"state": "must be available or unavailable"})
+	}
+	if s.Sends == nil {
+		return access.ErrNotFound
+	}
+	connectionID := r.PathValue("id")
+	if err := s.Connectors.Require(r.Context(), p, connectionID, dto.LevelUse); err != nil {
+		return err // access.ErrNotFound: the AI is no member of its organization (or it does not exist)
+	}
+	available := req.State == dto.PresenceAvailable
+	if err := s.Sends.SetPresence(r.Context(), p.AgentID, connectionID, available); err != nil {
+		return err
+	}
+	res := dto.SetPresenceResult{State: req.State}
+	if available {
+		res.FallbackSeconds = int(connectors.PresenceIdle / time.Second)
+	}
+	httpx.WriteJSON(w, http.StatusOK, res)
 	return nil
 }
