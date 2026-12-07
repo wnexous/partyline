@@ -260,7 +260,8 @@ func (t *tools) sendFileToChat(ctx context.Context, f localFile, connection, cha
 }
 
 // refused reports whether a send through a connection failed for sure, so that nothing went out to the
-// platform: the server refused it with a reason (a 4xx, or a 502 saying that the platform did not take
+// platform: the server refused it with a reason (a 4xx, among them platform_refused, or the 502 of an
+// older server saying that the platform did not take
 // the file), or it could not be reached at all. A send whose answer is missing, cut, or a proxy's
 // error (a timeout, a 524) may have reached the platform.
 func refused(err error) bool {

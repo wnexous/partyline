@@ -101,7 +101,7 @@ func TestAnUploadThePlatformRefusesIsUsedUp(t *testing.T) {
 	u := uploadInChunks(agent, agentUploads, "a.pdf", "application/pdf", []byte("synthetic pdf"), 10)
 	f.inst.SetSendError(errors.New("sendDocument: error 400"))
 	e := agent.Post(connectionChatPath(f.conn.ID, f.group.ID), dto.SendToChatRequest{UploadIDs: []string{u.ID}}).
-		RequireError(http.StatusBadGateway, dto.ErrorCodeUnavailable)
+		RequireError(http.StatusUnprocessableEntity, dto.ErrorCodePlatformRefused)
 	require.Equal(t, "the platform did not take the file: sendDocument: error 400", e.Message)
 	agent.Get(agentUploads+"/"+u.ID).RequireError(http.StatusNotFound, dto.ErrorCodeNotFound)
 }
@@ -167,7 +167,7 @@ func TestTheFilePartOfASendLeavesNothingBehind(t *testing.T) {
 	require.Empty(t, f.spooled(t), "sent")
 
 	f.inst.SetSendError(errors.New("sendDocument: error 400"))
-	f.sendFileToChat(t, "Atlas", f.conn.ID, f.group.ID, "x", reportPDF).RequireError(http.StatusBadGateway, dto.ErrorCodeUnavailable)
+	f.sendFileToChat(t, "Atlas", f.conn.ID, f.group.ID, "x", reportPDF).RequireError(http.StatusUnprocessableEntity, dto.ErrorCodePlatformRefused)
 	require.Empty(t, f.spooled(t), "refused by the platform")
 	f.inst.SetSendError(nil)
 

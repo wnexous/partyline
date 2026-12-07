@@ -168,7 +168,7 @@ func TestAFileThePlatformRefusesIsFailedAndNotRetried(t *testing.T) {
 	clock := testkit.NewClock(time.Now())
 	f := newReplyFixture(t, testkit.WithOutbox(), testkit.WithClock(clock.Now))
 	f.inst.SetSendError(errors.New("sendDocument: error 413"))
-	e := f.sendFileToChat(t, "Atlas", f.conn.ID, f.group.ID, "the report", reportPDF).RequireError(http.StatusBadGateway, dto.ErrorCodeUnavailable)
+	e := f.sendFileToChat(t, "Atlas", f.conn.ID, f.group.ID, "the report", reportPDF).RequireError(http.StatusUnprocessableEntity, dto.ErrorCodePlatformRefused)
 	require.Equal(t, "the platform did not take the file: sendDocument: error 413", e.Message)
 
 	f.inst.SetSendError(nil)

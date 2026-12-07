@@ -122,7 +122,7 @@ const (
 	ErrorCodeTooLarge      ErrorCode = "too_large"      // 413
 	ErrorCodeRateLimited   ErrorCode = "rate_limited"   // 429
 	ErrorCodeInternal      ErrorCode = "internal"       // 500
-	ErrorCodeUnavailable   ErrorCode = "unavailable"    // 503, or 502 when a connector's platform failed
+	ErrorCodeUnavailable   ErrorCode = "unavailable"    // 503, or 502 when a connector's platform did not answer
 	ErrorCodeHandleTaken   ErrorCode = "handle_taken"   // 409, the @handle belongs to another intelligence
 	ErrorCodeAvatarInvalid ErrorCode = "avatar_invalid" // 422, the avatar is not an acceptable image
 	// ErrorCodeLastInstanceAdmin is the last active instance admin deleting their own account: an admin is
@@ -146,6 +146,10 @@ const (
 	// platform gave no id, or a quote in a room of a message that arrived on one of its connections
 	// (CID-22, CID-32, CID-33).
 	ErrorCodeUnsupported ErrorCode = "unsupported"
+	// ErrorCodePlatformRefused is a send or a reaction the platform behind a connection did not take, so
+	// nothing went out (422, PR-01). It is a 4xx and not a 502 because a proxy in front of Partyline may
+	// replace a 502 with its own page, and then the AI could not tell that nothing was delivered.
+	ErrorCodePlatformRefused ErrorCode = "platform_refused"
 	// ErrorCodeFolderRequired is a session that did not say which machine and folder it works in
 	// (an old CLI sends none); ErrorCodeFolderInvalid one whose folder cannot be an identity
 	// (not absolute or canonical, a NUL, longer than 1024 bytes) (AID-05).
