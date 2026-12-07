@@ -99,7 +99,7 @@ func TestAReactionThePlatformRefusesIsBadGateway(t *testing.T) {
 	f := newReplyFixture(t)
 	id := f.enqueue(t, f.atlas, f.group, "M1", "where is my order?")
 	f.inst.SetReactError(errors.New("setMessageReaction: emoji is not one of Telegram's allowed reactions"))
-	e := f.react("Atlas", id, "🤖").RequireError(http.StatusBadGateway, dto.ErrorCodeUnavailable)
+	e := f.react("Atlas", id, "🤖").RequireError(http.StatusUnprocessableEntity, dto.ErrorCodePlatformRefused)
 	require.Equal(t, "the platform did not take the reaction: setMessageReaction: emoji is not one of Telegram's allowed reactions", e.Message)
 }
 

@@ -932,6 +932,11 @@ func (c *Connector) do(ctx context.Context, client *http.Client, key, method, pa
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		_ = resp.Body.Close()
 		return nil, ErrUnauthorized
+	case resp.StatusCode == http.StatusRequestEntityTooLarge:
+		// evolution-go takes the media as base64, a third larger than the file; a proxy between Partyline
+		// and evolution-go (Cloudflare takes 100 MB) refuses a body over its limit (PR-02).
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("%s %s: status 413: the request was too large for the way to evolution-go (a proxy in between limits it; the file goes as base64, a third larger): send a smaller file", method, path)
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		_ = resp.Body.Close()
 		return nil, fmt.Errorf("%s %s: status %d", method, path, resp.StatusCode)

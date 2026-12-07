@@ -807,7 +807,7 @@ func (s *server) sendUpload(w http.ResponseWriter, r *http.Request, p authn.Prin
 		if in.File != nil {
 			what = "file"
 		}
-		return true, httpx.NewError(http.StatusBadGateway, dto.ErrorCodeUnavailable, "the platform did not take the "+what+": "+res.Error)
+		return true, httpx.NewError(http.StatusUnprocessableEntity, dto.ErrorCodePlatformRefused, "the platform did not take the "+what+": "+res.Error)
 	}
 	writePlatformSend(w, res)
 	return true, nil
@@ -836,7 +836,7 @@ func (s *server) reactOnConnection(w http.ResponseWriter, r *http.Request, p aut
 		return err
 	}
 	if res.Status == dto.PlatformSendStatusFailed {
-		return httpx.NewError(http.StatusBadGateway, dto.ErrorCodeUnavailable, "the platform did not take the reaction: "+res.Error)
+		return httpx.NewError(http.StatusUnprocessableEntity, dto.ErrorCodePlatformRefused, "the platform did not take the reaction: "+res.Error)
 	}
 	writePlatformSend(w, res)
 	return nil

@@ -754,7 +754,7 @@ export const ErrorCodeGone = "gone"; // 410, e.g. used or expired invite
 export const ErrorCodeTooLarge = "too_large"; // 413
 export const ErrorCodeRateLimited = "rate_limited"; // 429
 export const ErrorCodeInternal = "internal"; // 500
-export const ErrorCodeUnavailable = "unavailable"; // 503, or 502 when a connector's platform failed
+export const ErrorCodeUnavailable = "unavailable"; // 503, or 502 when a connector's platform did not answer
 export const ErrorCodeHandleTaken = "handle_taken"; // 409, the @handle belongs to another intelligence
 export const ErrorCodeAvatarInvalid = "avatar_invalid"; // 422, the avatar is not an acceptable image
 /**
@@ -788,6 +788,12 @@ export const ErrorCodeUnknownChat = "unknown_chat";
  * (CID-22, CID-32, CID-33).
  */
 export const ErrorCodeUnsupported = "unsupported";
+/**
+ * ErrorCodePlatformRefused is a send or a reaction the platform behind a connection did not take, so
+ * nothing went out (422, PR-01). It is a 4xx and not a 502 because a proxy in front of Partyline may
+ * replace a 502 with its own page, and then the AI could not tell that nothing was delivered.
+ */
+export const ErrorCodePlatformRefused = "platform_refused";
 /**
  * ErrorCodeFolderRequired is a session that did not say which machine and folder it works in
  * (an old CLI sends none); ErrorCodeFolderInvalid one whose folder cannot be an identity
@@ -942,7 +948,7 @@ export const ErrorCodeHistoryOff = "history_off";
 /**
  * Error codes and the HTTP status they come with.
  */
-export type ErrorCode = typeof ErrorCodeInvalid | typeof ErrorCodeUnauthorized | typeof ErrorCodeForbidden | typeof ErrorCodeNotFound | typeof ErrorCodeConflict | typeof ErrorCodeGone | typeof ErrorCodeTooLarge | typeof ErrorCodeRateLimited | typeof ErrorCodeInternal | typeof ErrorCodeUnavailable | typeof ErrorCodeHandleTaken | typeof ErrorCodeAvatarInvalid | typeof ErrorCodeLastInstanceAdmin | typeof ErrorCodeLastAdmin | typeof ErrorCodeHomeOrganization | typeof ErrorCodeAlreadyMember | typeof ErrorCodeNotOperator | typeof ErrorCodeUnknownChat | typeof ErrorCodeUnsupported | typeof ErrorCodeFolderRequired | typeof ErrorCodeFolderInvalid | typeof ErrorCodeHarnessRemoved | typeof ErrorCodeOrganizationMismatch | typeof ErrorCodeIdentityBusy | typeof ErrorCodeDMMembersFixed | typeof ErrorCodeReactionLimit | typeof ErrorCodeDMSelf | typeof ErrorCodeContactNotFound | typeof ErrorCodeNoRouteToPerson | typeof ErrorCodeHistoryOnly | typeof ErrorCodeCounterpartDisabled | typeof ErrorCodeChatsNotMembers | typeof ErrorCodeMembersRefused | typeof ErrorCodeOrganizationRequired | typeof ErrorCodeOrganizationNotEmpty | typeof ErrorCodeIdentityOnline | typeof ErrorCodeAlreadyAnswered | typeof ErrorCodeAIOffline | typeof ErrorCodeClientOutdated | typeof ErrorCodeNotSaved | typeof ErrorCodeFileTooLarge | typeof ErrorCodeInsufficientStorage | typeof ErrorCodeUploadOffset | typeof ErrorCodeUploadBusy | typeof ErrorCodeUploadSent | typeof ErrorCodeUploadIncomplete | typeof ErrorCodeAttachmentExpired | typeof ErrorCodeTooFrequent | typeof ErrorCodeTooMany | typeof ErrorCodeNoManager | typeof ErrorCodeHistoryOff;
+export type ErrorCode = typeof ErrorCodeInvalid | typeof ErrorCodeUnauthorized | typeof ErrorCodeForbidden | typeof ErrorCodeNotFound | typeof ErrorCodeConflict | typeof ErrorCodeGone | typeof ErrorCodeTooLarge | typeof ErrorCodeRateLimited | typeof ErrorCodeInternal | typeof ErrorCodeUnavailable | typeof ErrorCodeHandleTaken | typeof ErrorCodeAvatarInvalid | typeof ErrorCodeLastInstanceAdmin | typeof ErrorCodeLastAdmin | typeof ErrorCodeHomeOrganization | typeof ErrorCodeAlreadyMember | typeof ErrorCodeNotOperator | typeof ErrorCodeUnknownChat | typeof ErrorCodeUnsupported | typeof ErrorCodePlatformRefused | typeof ErrorCodeFolderRequired | typeof ErrorCodeFolderInvalid | typeof ErrorCodeHarnessRemoved | typeof ErrorCodeOrganizationMismatch | typeof ErrorCodeIdentityBusy | typeof ErrorCodeDMMembersFixed | typeof ErrorCodeReactionLimit | typeof ErrorCodeDMSelf | typeof ErrorCodeContactNotFound | typeof ErrorCodeNoRouteToPerson | typeof ErrorCodeHistoryOnly | typeof ErrorCodeCounterpartDisabled | typeof ErrorCodeChatsNotMembers | typeof ErrorCodeMembersRefused | typeof ErrorCodeOrganizationRequired | typeof ErrorCodeOrganizationNotEmpty | typeof ErrorCodeIdentityOnline | typeof ErrorCodeAlreadyAnswered | typeof ErrorCodeAIOffline | typeof ErrorCodeClientOutdated | typeof ErrorCodeNotSaved | typeof ErrorCodeFileTooLarge | typeof ErrorCodeInsufficientStorage | typeof ErrorCodeUploadOffset | typeof ErrorCodeUploadBusy | typeof ErrorCodeUploadSent | typeof ErrorCodeUploadIncomplete | typeof ErrorCodeAttachmentExpired | typeof ErrorCodeTooFrequent | typeof ErrorCodeTooMany | typeof ErrorCodeNoManager | typeof ErrorCodeHistoryOff;
 /**
  * ErrorBody is the envelope of every error response.
  */

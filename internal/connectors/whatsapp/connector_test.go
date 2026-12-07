@@ -1065,3 +1065,18 @@ func TestRunWarnsWhenTheInstanceIsMissing(t *testing.T) {
 	start(t, newConnector(t, f, "gone"), f, rec)
 	require.Contains(t, rec.NextStatusDetail(t), "no instance named gone")
 }
+
+// PR-02: a /send/media that a proxy refuses as too large (413) fails with a reason the AI can act on:
+// the file is too large for the way to evolution-go, and it goes as base64.
+func TestSendMediaTooLargeForTheProxy(t *testing.T) {
+	f := newFakeEvolution(t)
+	f.mu.Lock()
+	f.sendErr = http.StatusRequestEntityTooLarge
+	f.mu.Unlock()
+	c := newConnector(t, f)
+	_, err := c.Send(context.Background(), connectors.Outbound{ChatID: ChatID(testInstance, groupJID), Files: []connectors.OutFile{{
+		Name: "v.mp4", Mime: "video/mp4", Size: 3, Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("mp4")), nil },
+	}}})
+	require.ErrorContains(t, err, "status 413: the request was too large for the way to evolution-go")
+	require.ErrorContains(t, err, "send a smaller file")
+}
