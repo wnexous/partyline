@@ -18,7 +18,7 @@ import (
 const DeliveryNotice = 10 * time.Minute
 
 // MaxWatchedSends is how many messages of one connection wait for a delivery receipt at most; the oldest
-// is dropped first (DS-05).
+// is dropped first (DS-05). It also bounds the early receipts a connection remembers.
 const MaxWatchedSends = 1000
 
 // ReceiptsDeps are the collaborators of Receipts.
@@ -51,6 +51,17 @@ type Receipts struct {
 	mu sync.Mutex
 	// waiting holds the messages of each connection that wait for a receipt, oldest first (DS-05).
 	waiting map[string][]send
+	// early holds the receipts of each connection that named no message waiting for one, oldest first:
+	// a receipt can come before the send that created its message returns (a caption is delivered while
+	// its file still uploads), and the send then finds it here (DS-03, DS-05). Kept DeliveryNotice.
+	early map[string][]earlyReceipt
+}
+
+// earlyReceipt is a receipt that came for a message no send was waiting for yet.
+type earlyReceipt struct {
+	platformID string
+	status     dto.DeliveryStatus
+	at         time.Time
 }
 
 // send is a message the AI sent that waits for its delivery receipt (DS-05).
@@ -72,7 +83,7 @@ func NewReceipts(d ReceiptsDeps) *Receipts {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
-	return &Receipts{d: d, waiting: map[string][]send{}}
+	return &Receipts{d: d, waiting: map[string][]send{}, early: map[string][]earlyReceipt{}}
 }
 
 // reportsReceipts tells whether a connection of the kind has a platform that reports what became of the
@@ -106,8 +117,52 @@ func (r *Receipts) Receipt(ctx context.Context, connectorID string, rec Receipt)
 				r.d.Logger.Warn("connectors: delivery status not kept", "connector_id", connectorID, "err", err)
 			}
 		}
-		r.settle(connectorID, id)
+		if !r.settle(connectorID, id) {
+			r.remember(connectorID, id, status)
+		}
 	}
+}
+
+// remember keeps a receipt that named no message waiting for one, in case its send has not returned yet:
+// the higher status wins, and the oldest of MaxWatchedSends is dropped first.
+func (r *Receipts) remember(connectorID, platformID string, status dto.DeliveryStatus) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	held := r.early[connectorID]
+	if i := slices.IndexFunc(held, func(e earlyReceipt) bool { return e.platformID == platformID }); i >= 0 {
+		if status == dto.DeliveryStatusRead {
+			held[i].status = status
+		}
+		return
+	}
+	held = append(held, earlyReceipt{platformID: platformID, status: status, at: r.d.Now()})
+	if over := len(held) - MaxWatchedSends; over > 0 {
+		held = slices.Delete(held, 0, over)
+	}
+	r.early[connectorID] = held
+}
+
+// takeEarly returns the highest status the early receipts of the connection gave any of the ids, and
+// forgets them.
+func (r *Receipts) takeEarly(connectorID string, ids []string) (dto.DeliveryStatus, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var best dto.DeliveryStatus
+	held := slices.DeleteFunc(r.early[connectorID], func(e earlyReceipt) bool {
+		if !slices.Contains(ids, e.platformID) {
+			return false
+		}
+		if best != dto.DeliveryStatusRead {
+			best = e.status
+		}
+		return true
+	})
+	if len(held) == 0 {
+		delete(r.early, connectorID)
+	} else {
+		r.early[connectorID] = held
+	}
+	return best, best != ""
 }
 
 // statusOf is the status a receipt state gives a kept message.
@@ -124,9 +179,19 @@ func statusOf(state ReceiptState) (dto.DeliveryStatus, bool) {
 // Sent starts waiting for the delivery receipt of a message the AI sent through the connection (DS-05):
 // only a message of a DM on a platform that reports receipts is watched, once. The oldest of the
 // connection's MaxWatchedSends messages is dropped when one more arrives; a message the platform gave no id
-// to was not taken and is not watched.
-func (r *Receipts) Sent(ctx context.Context, connectorID, chatID, platformID string) {
+// to was not taken and is not watched. parts are the other messages the send created (a file after its
+// caption): a receipt that came for any of them before the send returned is applied to the kept message
+// now, and the send is not watched, since a phone of the person already got it (DS-03, DS-05).
+func (r *Receipts) Sent(ctx context.Context, connectorID, chatID, platformID string, parts ...string) {
 	if r == nil || platformID == "" {
+		return
+	}
+	if status, ok := r.takeEarly(connectorID, append([]string{platformID}, parts...)); ok {
+		if r.d.History != nil {
+			if _, err := r.d.History.SetStatus(ctx, connectorID, platformID, status); err != nil && ctx.Err() == nil {
+				r.d.Logger.Warn("connectors: delivery status not kept", "connector_id", connectorID, "err", err)
+			}
+		}
 		return
 	}
 	conn, err := r.d.Store.R().GetConnector(ctx, connectorID)
@@ -152,16 +217,18 @@ func (r *Receipts) Sent(ctx context.Context, connectorID, chatID, platformID str
 }
 
 // settle stops waiting for the receipt of a message a device of the person got, or the person read
-// (DS-05).
-func (r *Receipts) settle(connectorID, platformID string) {
+// (DS-05), and tells whether one was waiting.
+func (r *Receipts) settle(connectorID, platformID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	before := len(r.waiting[connectorID])
 	held := slices.DeleteFunc(r.waiting[connectorID], func(s send) bool { return s.platformID == platformID })
 	if len(held) == 0 {
 		delete(r.waiting, connectorID)
-		return
+	} else {
+		r.waiting[connectorID] = held
 	}
-	r.waiting[connectorID] = held
+	return len(held) < before
 }
 
 // Sweep notices every message that waited DeliveryNotice without a receipt, once (DS-05): the AI that
@@ -191,6 +258,14 @@ func (r *Receipts) Sweep(ctx context.Context) time.Duration {
 			continue
 		}
 		r.waiting[connectorID] = kept
+	}
+	for connectorID, held := range r.early {
+		held = slices.DeleteFunc(held, func(e earlyReceipt) bool { return !now.Before(e.at.Add(DeliveryNotice)) })
+		if len(held) == 0 {
+			delete(r.early, connectorID)
+			continue
+		}
+		r.early[connectorID] = held
 	}
 	r.mu.Unlock()
 	for _, s := range due {

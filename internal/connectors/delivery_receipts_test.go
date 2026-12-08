@@ -296,3 +296,46 @@ func TestDS05TheOperatorGetsTheNotice(t *testing.T) {
 	e.env.App.Receipts.Sweep(context.Background())
 	conn.ExpectNone(300 * time.Millisecond)
 }
+
+// DS-05: a receipt can come before the send that created its message returns (the caption of a file is
+// delivered while the file still uploads). The send then finds it: no notice, for its own id or for a later
+// message it created; a receipt older than ten minutes is forgotten and does not settle a new send.
+func TestDS05AReceiptBeforeItsSendReturnsSettlesIt(t *testing.T) {
+	clock := testkit.NewClock(time.Now())
+	e := receiptsEnv(t, testkit.WithClock(clock.Now))
+	chat := e.dmChat(t, dmA)
+	n := &notifier{}
+	r := e.watching(t, clock, n, true)
+	ctx := context.Background()
+
+	r.Receipt(ctx, e.conn.ID, connectors.Receipt{MessageIDs: []string{"CAPTION"}, State: connectors.ReceiptDelivered})
+	r.Sent(ctx, e.conn.ID, chat, "CAPTION", "FILE")
+	r.Receipt(ctx, e.conn.ID, connectors.Receipt{MessageIDs: []string{"PART2"}, State: connectors.ReceiptRead})
+	r.Sent(ctx, e.conn.ID, chat, "TEXT", "PART2")
+
+	r.Receipt(ctx, e.conn.ID, connectors.Receipt{MessageIDs: []string{"OLD"}, State: connectors.ReceiptDelivered})
+	clock.Advance(connectors.DeliveryNotice)
+	r.Sweep(ctx)
+	r.Sent(ctx, e.conn.ID, chat, "OLD")
+
+	clock.Advance(connectors.DeliveryNotice)
+	r.Sweep(ctx)
+	notices := strings.Join(n.list(), "\n")
+	require.NotContains(t, notices, "CAPTION")
+	require.NotContains(t, notices, "TEXT")
+	require.Contains(t, notices, "message OLD ", "a receipt older than ten minutes is forgotten")
+}
+
+// DS-03: a receipt that came before the send returned gives the kept message its status once the send
+// keeps it.
+func TestDS03AReceiptBeforeItsSendReturnsKeepsTheStatus(t *testing.T) {
+	e := receiptsEnv(t)
+	e.keep(t, 30)
+	chat := e.dmChat(t, dmA)
+	e.receiptOf(t, connectors.ReceiptRead, "ext-1") // the id the next send gets
+	e.connectionSend(t, chat, "on its way")
+	e.inst.WaitSend(t)
+	require.Eventually(t, func() bool {
+		return statusesByText(e.history(t, chat))["on its way"] == dto.DeliveryStatusRead
+	}, connectortest.Timeout, 20*time.Millisecond)
+}

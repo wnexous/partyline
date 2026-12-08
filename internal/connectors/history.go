@@ -199,11 +199,11 @@ func (s *Sends) keep(ctx context.Context, send db.PlatformSend, connectorKind, p
 // watch starts waiting for the delivery receipt of a send the platform took (DS-05): a message that stays
 // undelivered for DeliveryNotice gives the AI that sent it one notice. A reaction is no message, and a
 // platform that reports no receipts has nothing to wait for.
-func (s *Sends) watch(ctx context.Context, send db.PlatformSend, platformID string, d delivery) {
+func (s *Sends) watch(ctx context.Context, send db.PlatformSend, platformID string, parts []string, d delivery) {
 	if s.d.Receipts == nil || d.react != nil {
 		return
 	}
-	s.d.Receipts.Sent(ctx, send.ConnectorID, send.ChatID, platformID)
+	s.d.Receipts.Sent(ctx, send.ConnectorID, send.ChatID, platformID, parts...)
 }
 
 // fileKind is the message kind of a file sent with the given type.
