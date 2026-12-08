@@ -15,10 +15,12 @@ import (
 )
 
 // The events of evolution-go an instance must be subscribed to (CH-10): MESSAGE for what arrives on the
-// number, HISTORY_SYNC for the chats' past while the connection keeps its history (CH-09).
+// number, HISTORY_SYNC for the chats' past while the connection keeps its history (CH-09), and
+// READ_RECEIPT for what became of what the account sent (DS-01, DS-02).
 const (
 	eventMessage     = "MESSAGE"
 	eventHistorySync = "HISTORY_SYNC"
+	eventReadReceipt = "READ_RECEIPT"
 )
 
 // Bounds of the history (CH-09).
@@ -263,12 +265,15 @@ func eventsOf(list string) []string {
 }
 
 // wantedEvents is the subscription the connection needs (CH-10): the instance's own list, which other
-// consumers of evolution-go may rely on, with MESSAGE, and with HISTORY_SYNC exactly while the connection
-// keeps its history.
+// consumers of evolution-go may rely on, with MESSAGE, with READ_RECEIPT always (DS-01, DS-02), and with
+// HISTORY_SYNC exactly while the connection keeps its history.
 func wantedEvents(current string, history bool) []string {
 	events := slices.DeleteFunc(eventsOf(current), func(e string) bool { return e == eventHistorySync || e == "ALL" })
 	if !slices.Contains(events, eventMessage) {
 		events = append([]string{eventMessage}, events...)
+	}
+	if !slices.Contains(events, eventReadReceipt) {
+		events = append(events, eventReadReceipt)
 	}
 	if history {
 		events = append(events, eventHistorySync)
