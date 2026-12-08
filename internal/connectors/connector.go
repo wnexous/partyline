@@ -79,6 +79,26 @@ type Presencer interface {
 	SetPresence(ctx context.Context, available bool) error
 }
 
+// ReceiptState is what a platform reports became of a message the account sent (DS-02).
+type ReceiptState string
+
+// The states a delivery receipt reports (DS-02).
+const (
+	// ReceiptDelivered means a device of the recipient got the message.
+	ReceiptDelivered ReceiptState = "delivered"
+	// ReceiptRead means the person read the message.
+	ReceiptRead ReceiptState = "read"
+)
+
+// Receipt is what a platform reports became of messages the account sent (DS-02): each of their platform
+// ids, and whether a device of the recipient got them or the person read them. It names no chat: WhatsApp
+// may name the recipient by LID even when the message went to a phone JID, so only the ids identify a
+// message (DS-03).
+type Receipt struct {
+	MessageIDs []string
+	State      ReceiptState
+}
+
 // ReadMarker is implemented by connectors whose platform shows the sender that a message was read
 // (TP-04a). A chat where the platform cannot is answered with an *UnsupportedError.
 type ReadMarker interface {
@@ -140,6 +160,9 @@ type Handler interface {
 	// "+•••• 1234"), which the operator's contact page shows (ACC-07). Connectors call it once
 	// connected and again when the name changes; an empty label clears it.
 	Account(label string)
+	// Receipt reports what the platform says became of messages the account sent (DS-02). A receipt is
+	// no message: nothing is queued, delivered, counted or routed (DS-06).
+	Receipt(ctx context.Context, r Receipt)
 }
 
 // Status is the runtime state of a connector; the values match dto.ConnectorStatus.

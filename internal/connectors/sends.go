@@ -116,6 +116,9 @@ type SendsDeps struct {
 	// History keeps what is sent in the chat's history when the connection keeps one (CH-02); nil keeps
 	// nothing.
 	History *platform.History
+	// Receipts watches the messages a send puts on a platform that reports what became of them (DS-05);
+	// nil watches nothing.
+	Receipts *Receipts
 	// Kinds are the connector kinds: the Address of a connection's kind says which names it takes as a
 	// chat it has not heard from yet (CID-31). Without it a send goes only to chats the connection has.
 	Kinds *Registry
@@ -731,7 +734,8 @@ func (s *Sends) attempt(ctx context.Context, id string, d delivery) (dto.Platfor
 			return nil
 		})
 		if err == nil {
-			s.keep(rec, send, platformID, d)
+			s.keep(rec, send, row.ConnectorKind, platformID, d)
+			s.watch(rec, send, platformID, d)
 		}
 		return dto.PlatformSendResult{ID: id, Status: dto.PlatformSendStatusSent}, err
 	}

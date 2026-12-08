@@ -13,12 +13,14 @@ SELECT * FROM platform_sends WHERE id = ?;
 -- name: GetPlatformSendAttempt :one
 -- Everything one attempt needs besides the send: the platform's id of its chat, the connection's
 -- operator now (CID-03), the AI's name (for platforms that carry the author as data) and the
--- sender of the message it quotes, when that message is still in the queue (CID-15), and whether the
--- connection types now (TP-03a: its account is shown available while it sends).
+-- sender of the message it quotes, when that message is still in the queue (CID-15), whether the
+-- connection types now (TP-03a: its account is shown available while it sends) and the kind of the
+-- connection (DS-03: whether its platform reports a delivery status).
 SELECT sqlc.embed(s),
        c.external_id AS chat_external_id,
        k.operator_iid AS operator_iid,
        k.typing AS connector_typing,
+       CAST(k.kind AS TEXT) AS connector_kind,
        CAST(COALESCE(i.display_name, '') AS TEXT) AS agent_name,
        CAST(COALESCE((SELECT p.sender_id FROM platform_items p
                       WHERE p.chat_id = s.chat_id AND p.external_id <> '' AND p.external_id = s.reply_to_external_id), '') AS TEXT) AS reply_to_sender_id

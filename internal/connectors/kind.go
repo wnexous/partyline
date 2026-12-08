@@ -62,6 +62,10 @@ type Kind struct {
 	// CanFetchHistory tells whether an AI may ask the platform for the past of a chat of a connection of
 	// the kind (CH-08): its connectors implement HistoryFetcher.
 	CanFetchHistory bool
+	// CanReceipts tells whether its platform reports what became of the messages the account sent
+	// (DS-02): only then does a kept send carry a status (DS-03), and only then is a message that stays
+	// undelivered noticed (DS-05). WhatsApp does; Telegram, Discord and a webhook do not.
+	CanReceipts bool
 	// CanReact tells whether an AI may react to a message that arrived on a connection of the kind:
 	// its platform has reactions (CID-33). The webhook's connector can post a reaction to its
 	// outbound URL, but a webhook has no message to react to.
