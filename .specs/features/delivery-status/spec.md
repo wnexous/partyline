@@ -37,7 +37,9 @@ so a receipt names its messages by their ids only.
    (its title, or the masked number) and the message id, and saying that WhatsApp took the message but
    no phone of the person got it yet: the person's phone may be off, or WhatsApp could not reach them
    (a new contact sometimes needs the first message from the phone). One notice per message, never
-   repeated; a message delivered or read in those 10 minutes gives none. This works whether or not
+   repeated; a message delivered or read in those 10 minutes gives none, including a receipt that came
+   before the send returned (the caption of a file is delivered while the file still uploads): such a
+   receipt is remembered for 10 minutes and also gives the kept message its status. This works whether or not
    the connection keeps its history. What is waiting lives in memory: a restart forgets it (no notice
    for those messages), and at most 1000 messages per connection are watched (the oldest dropped
    first). (DS-05)

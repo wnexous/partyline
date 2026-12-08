@@ -735,7 +735,7 @@ func (s *Sends) attempt(ctx context.Context, id string, d delivery) (dto.Platfor
 		})
 		if err == nil {
 			s.keep(rec, send, row.ConnectorKind, platformID, d)
-			s.watch(rec, send, platformID, d)
+			s.watch(rec, send, platformID, created.all(), d)
 		}
 		return dto.PlatformSendResult{ID: id, Status: dto.PlatformSendStatusSent}, err
 	}
