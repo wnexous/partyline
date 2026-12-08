@@ -115,6 +115,9 @@ type ManagerDeps struct {
 	UserAgent string
 	// FileURL is passed to connectors (signed attachment links); nil leaves it unset.
 	FileURL func(attachmentID string) string
+	// OutFileLink is passed to connectors (one-time links for outbound files); nil leaves it unset
+	// (LFL-01).
+	OutFileLink func(f OutFile) (url string, release func())
 	// AllowPrivateNetworks and PrivateAllowlist are passed to connectors (CON-13).
 	AllowPrivateNetworks bool
 	PrivateAllowlist     *safehttp.Allowlist
@@ -367,7 +370,7 @@ func (m *Manager) Apply(id string) {
 	var conn Connector
 	err = Guard(log, "start", func() (err error) {
 		conn, err = k.New(cfg, Deps{
-			ID: id, Logger: log, UserAgent: m.d.UserAgent, FileURL: m.d.FileURL,
+			ID: id, Logger: log, UserAgent: m.d.UserAgent, FileURL: m.d.FileURL, OutFileLink: m.d.OutFileLink,
 			AllowPrivateNetworks: m.d.AllowPrivateNetworks, PrivateAllowlist: m.d.PrivateAllowlist,
 			MaxMediaBytes: m.d.MaxMediaBytes, MaxFileBytes: m.d.MaxFileBytes, Replays: m.d.Replays,
 			KeepsHistory: func(ctx context.Context) bool {

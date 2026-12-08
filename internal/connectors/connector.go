@@ -283,6 +283,10 @@ type Deps struct {
 	// FileURL returns a signed download link of a stored attachment, valid 10 minutes, for
 	// platforms that fetch files by URL (the webhook payload); nil when unavailable.
 	FileURL func(attachmentID string) string
+	// OutFileLink registers an outbound file for a platform to download from Partyline and returns
+	// its one-time link plus the function that takes it down; "" when the file cannot be linked.
+	// Nil when this server offers no such link (LFL-01, LFL-02).
+	OutFileLink func(f OutFile) (url string, release func())
 	// AllowPrivateNetworks lets the connector reach non-public addresses, and
 	// PrivateAllowlist the listed ones only; HTTPClient and StreamClient apply both
 	// (CON-13).
