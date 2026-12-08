@@ -135,10 +135,13 @@ func TestSendMediaWithLinksOffAlwaysUsesBase64(t *testing.T) {
 // as base64, as before.
 func TestSendMediaWithoutLinkServiceUsesBase64(t *testing.T) {
 	f := newFakeEvolution(t)
-	c := newConnector(t, f)
+	unreachable, err := url.Parse("http://partyline.example.test")
+	require.NoError(t, err)
+	links := connectors.NewOutFileLinks(unreachable, false, nil, nil) // http, and no private rules allow it
+	c := linkConnector(t, f, links, 8)
 	content := strings.Repeat("large-file-", 100)
 
-	_, err := c.Send(context.Background(), connectors.Outbound{ChatID: ChatID(testInstance, groupJID), Files: []connectors.OutFile{
+	_, err = c.Send(context.Background(), connectors.Outbound{ChatID: ChatID(testInstance, groupJID), Files: []connectors.OutFile{
 		mediaFile("big.pdf", "application/pdf", content),
 	}})
 	require.NoError(t, err)
