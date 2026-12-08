@@ -42,6 +42,11 @@ const (
 	DefaultMaxFile = 512 << 20
 )
 
+// DefaultLinkFiles is the size above which a file goes to evolution-go as a one-time link instead of
+// base64 in the request (PARTYLINE_WHATSAPP_LINK_FILES_MB): a proxy in front of evolution-go takes a
+// base64 body of a third more than the file (LFL-01).
+const DefaultLinkFiles = 48 << 20
+
 // ErrUnauthorized means evolution-go rejected the API key or an instance token.
 var ErrUnauthorized = errors.New("unauthorized")
 
@@ -53,8 +58,8 @@ var ErrOtherInstance = errors.New("chat of another instance")
 // instance (CID-04): until the owner chooses the number, the connection cannot run.
 const instanceChoiceDetail = "choose the instance (number) of this connection"
 
-// Kind returns the WhatsApp (evolution-go) connector kind, with the default media limit.
-func Kind() connectors.Kind { return KindWithLimit(DefaultMaxFile) }
+// Kind returns the WhatsApp (evolution-go) connector kind, with the default media and link limits.
+func Kind() connectors.Kind { return KindWithLimits(DefaultMaxFile, DefaultLinkFiles) }
 
 // fileLimit is the media limit the connector applies for the operator's setting: at most WhatsApp's
 // own, DefaultMaxFile when unset.
@@ -65,11 +70,16 @@ func fileLimit(limit int64) int64 {
 	return min(limit, MaxFile)
 }
 
-// KindWithLimit returns the kind whose connectors send and receive media of at most limit bytes
+// KindWithLimit returns KindWithLimits with the default link limit.
+func KindWithLimit(limit int64) connectors.Kind { return KindWithLimits(limit, DefaultLinkFiles) }
+
+// KindWithLimits returns the kind whose connectors send and receive media of at most limit bytes
 // (PARTYLINE_WHATSAPP_MAX_FILE_MB), and at most WhatsApp's 2 GB: a larger one to send is refused
 // before it is uploaded (LF-05), a larger one received is recorded too_large without asking
-// evolution-go for it.
-func KindWithLimit(limit int64) connectors.Kind {
+// evolution-go for it. A file larger than linkAbove bytes goes to evolution-go as a one-time link it
+// downloads from Partyline instead of base64 (PARTYLINE_WHATSAPP_LINK_FILES_MB); 0 turns links off
+// and sends every file as base64 (LFL-01).
+func KindWithLimits(limit, linkAbove int64) connectors.Kind {
 	limit = fileLimit(limit)
 	return connectors.Kind{
 		Name: KindName, Label: "WhatsApp (evolution-go)", CanListChats: true, CanReact: true, CanSendFiles: true,
@@ -84,7 +94,7 @@ func KindWithLimit(limit int64) connectors.Kind {
 		},
 		Address: address,
 		New: func(cfg connectors.Config, d connectors.Deps) (connectors.Connector, error) {
-			return build(cfg, d, limit)
+			return build(cfg, d, limit, linkAbove)
 		},
 	}
 }
@@ -96,12 +106,14 @@ type Connector struct {
 	instance  string // the single evolution-go instance of this connection; empty when the config names zero or several
 	userAgent string
 	log       *slog.Logger
-	client    *http.Client // REST calls (JSON)
-	downloads *http.Client // /message/downloadmedia: JSON carrying base64 media, streamed (LF-04)
-	uploads   *http.Client // /send/media: base64 media in the request, streamed; no total timeout
-	stream    *http.Client // WebSocket handshakes
-	maxFrame  int64        // WebSocket frames carry inline base64 media, held in memory: the single-request limit
-	maxFile   int64        // the largest media sent or received (PARTYLINE_WHATSAPP_MAX_FILE_MB)
+	client    *http.Client                              // REST calls (JSON)
+	downloads *http.Client                              // /message/downloadmedia: JSON carrying base64 media, streamed (LF-04)
+	uploads   *http.Client                              // /send/media: base64 media in the request, streamed; no total timeout
+	stream    *http.Client                              // WebSocket handshakes
+	maxFrame  int64                                     // WebSocket frames carry inline base64 media, held in memory: the single-request limit
+	maxFile   int64                                     // the largest media sent or received (PARTYLINE_WHATSAPP_MAX_FILE_MB)
+	linkAbove int64                                     // the size over which a file goes as a link (PARTYLINE_WHATSAPP_LINK_FILES_MB)
+	outLink   func(connectors.OutFile) (string, func()) // one-time links Partyline serves (LFL-02)
 	now       func() time.Time
 	wait      func(ctx context.Context, d time.Duration) error // the pause between two checks of the instance; tests replace it
 
@@ -178,12 +190,12 @@ var (
 	_ connectors.HistoryFetcher = (*Connector)(nil)
 )
 
-// New returns a connector for a validated config, with the default media limit.
+// New returns a connector for a validated config, with the default media and link limits.
 func New(cfg connectors.Config, d connectors.Deps) (*Connector, error) {
-	return build(cfg, d, DefaultMaxFile)
+	return build(cfg, d, DefaultMaxFile, DefaultLinkFiles)
 }
 
-func build(cfg connectors.Config, d connectors.Deps, maxFile int64) (*Connector, error) {
+func build(cfg connectors.Config, d connectors.Deps, maxFile, linkAbove int64) (*Connector, error) {
 	maxFile = fileLimit(maxFile)
 	base, err := url.Parse(strings.TrimRight(cfg.String("base_url"), "/"))
 	if err != nil || base.Host == "" {
@@ -207,7 +219,8 @@ func build(cfg connectors.Config, d connectors.Deps, maxFile int64) (*Connector,
 		// not a client timeout, which would cut a large file that is still arriving (LF-04).
 		client: d.JSONClient(requestTimeout), downloads: d.HTTPClient(0, mediaEnvelope(min(d.FileLimit(), maxFile))),
 		uploads: d.HTTPClient(0, connectors.MaxJSONResponse),
-		stream:  d.StreamClient(), maxFrame: max(mediaEnvelope(d.MediaLimit()), minHistoryFrame), maxFile: maxFile, now: time.Now, wait: sleep,
+		stream:  d.StreamClient(), maxFrame: max(mediaEnvelope(d.MediaLimit()), minHistoryFrame), maxFile: maxFile,
+		linkAbove: max(linkAbove, 0), outLink: d.OutFileLink, now: time.Now, wait: sleep,
 		keepsHistory: d.Keeps,
 	}, nil
 }
@@ -678,19 +691,41 @@ func formatText(m connectors.Outbound) string {
 	return connectors.AuthorLine(m.Signature(), "*", "*\n", m.Text)
 }
 
-// sendMedia sends a file with /send/media: its content goes as base64 in the "url" field of the JSON,
-// encoded as the request is written, with the exact length of the body when the file's size is known
-// (LF-04). A request the transport sends again reopens the file.
+// sendMedia sends a file with /send/media. A file over the link limit goes as a one-time link to the
+// file served by Partyline, which evolution-go downloads itself, so a proxy in front of it never sees
+// the file (LFL-01); every other file goes as base64 in the "url" field of the JSON, encoded as the
+// request is written, with the exact length of the body when the file's size is known (LF-04). A
+// request the transport sends again reopens the file.
 func (c *Connector) sendMedia(ctx context.Context, inst, jid string, f connectors.OutFile) (string, error) {
 	tok, err := c.token(ctx, inst)
 	if err != nil {
 		return "", err
 	}
-	// The fields but the content, whose keys json sorts: "url" goes last, after them.
 	typ := mediaType(f.Mime)
 	if f.AsDocument {
 		typ = "document" // kept byte for byte, where an image, a video or an audio is recompressed (AD-01)
 	}
+	if link, release := c.oneTimeLink(f); link != "" {
+		// The link dies with this send: taken, refused or failed, it is gone (LFL-02).
+		defer release()
+		body, err := json.Marshal(map[string]any{"number": jid, "type": typ, "filename": f.Name, "caption": "", "url": link})
+		if err != nil {
+			return "", err
+		}
+		var resp sendAnswer
+		// The uploads client and the send's own context: a link send has the time a base64 send has,
+		// which evolution-go needs to download the file and then upload it (LFL-05).
+		if err := c.callBody(ctx, c.uploads, tok, http.MethodPost, "/send/media", jsonPayload(body), &resp); err != nil {
+			if errors.Is(err, ErrUnauthorized) {
+				return "", err
+			}
+			// Nothing went out: evolution-go could not fetch the file from Partyline, which the AI may
+			// try again (LFL-04, PR-01).
+			return "", fmt.Errorf("the platform could not fetch the file from Partyline: %w", err)
+		}
+		return resp.Data.Info.ID, nil
+	}
+	// The fields but the content, whose keys json sorts: "url" goes last, after them.
 	head, err := json.Marshal(map[string]any{"number": jid, "type": typ, "filename": f.Name, "caption": ""})
 	if err != nil {
 		return "", err
@@ -720,6 +755,23 @@ func (c *Connector) sendMedia(ctx context.Context, inst, jid string, f connector
 		return "", err
 	}
 	return resp.Data.Info.ID, nil
+}
+
+// oneTimeLink registers f for a link when it is over the link limit and the server offers links,
+// and returns that link with the function that takes it down. It returns "" (and no release) for a
+// file that goes as base64: at or under the limit, links off, or no link available (LFL-01).
+func (c *Connector) oneTimeLink(f connectors.OutFile) (string, func()) {
+	if c.linkAbove <= 0 || c.outLink == nil || f.Size <= c.linkAbove {
+		return "", nil
+	}
+	link, release := c.outLink(f)
+	if link == "" {
+		return "", nil
+	}
+	if release == nil {
+		release = func() {}
+	}
+	return link, release
 }
 
 // mediaType maps a MIME type to the /send/media type.

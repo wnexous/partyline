@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -55,6 +56,11 @@ type fakeEvolution struct {
 	// groupName is the group subject /group/info answers; groupInfoErr fails it when set.
 	groupName    string
 	groupInfoErr int
+	// fetchLinks makes /send/media download the link it is sent, as evolution-go does; fetched and
+	// fetchErr are what came of it.
+	fetchLinks bool
+	fetched    []byte
+	fetchErr   error
 
 	// instances is what GET /instance/all answers: the shape evolution-go 0.7.2 reports, where a
 	// connected instance carries the jid of its account (device suffix included).
@@ -98,7 +104,10 @@ func newFakeEvolution(t *testing.T) *fakeEvolution {
 	mux.HandleFunc("POST /send/text", f.rest("", func(request) any {
 		return map[string]any{"data": map[string]any{"Info": map[string]any{"ID": "SENT-TEXT"}}}
 	}))
-	mux.HandleFunc("POST /send/media", f.rest("", func(request) any {
+	mux.HandleFunc("POST /send/media", f.rest("", func(r request) any {
+		if link, ok := r.Body["url"].(string); ok && strings.HasPrefix(link, "http") {
+			f.fetch(link)
+		}
 		return map[string]any{"data": map[string]any{"Info": map[string]any{"ID": "SENT-MEDIA"}}}
 	}))
 	// POST /message/react answers like the other send endpoints of evolution-go 0.7.2.
@@ -195,6 +204,32 @@ func (f *fakeEvolution) rest(key string, answer func(request) any) http.HandlerF
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(answer(req))
 	}
+}
+
+// fetch downloads a link the way evolution-go does before it uploads the file, and records what came
+// of it.
+func (f *fakeEvolution) fetch(link string) {
+	f.mu.Lock()
+	fetch := f.fetchLinks
+	f.mu.Unlock()
+	if !fetch {
+		return
+	}
+	resp, err := http.Get(link) // #nosec G107 -- the test's own link
+	if err != nil {
+		f.mu.Lock()
+		f.fetchErr = err
+		f.mu.Unlock()
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(resp.Body)
+	if err == nil && resp.StatusCode != http.StatusOK {
+		err = fmt.Errorf("status %d", resp.StatusCode)
+	}
+	f.mu.Lock()
+	f.fetched, f.fetchErr = data, err
+	f.mu.Unlock()
 }
 
 // next returns the next REST call to path.
