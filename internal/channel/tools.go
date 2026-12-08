@@ -929,7 +929,7 @@ func (t *tools) history(ctx context.Context, args json.RawMessage) (string, erro
 		if err := t.api.json(ctx, http.MethodGet, chatPath(a.Connection, a.Chat, "/history"), q, nil, &page); err != nil {
 			return "", err
 		}
-		return marshal(page) // CH-05: oldest first, as the server answers
+		return marshal(chatHistoryTextOf(page)) // CH-05: oldest first, as the server answers; DS-04: with the status marked
 	}
 	if err := required("room", a.Room); err != nil {
 		return "", errors.New(msgHistoryTargets)
@@ -941,6 +941,34 @@ func (t *tools) history(ctx context.Context, args json.RawMessage) (string, erro
 	// The server answers newest first; the tool reads like a transcript.
 	slices.Reverse(page.Items)
 	return marshal(map[string]any{"messages": t.frames(page.Items), "has_more": page.HasMore})
+}
+
+// chatHistoryText is the history tool's text for a chat of a connection (DS-04): the API's ChatHistory,
+// with each message's status marked right after its time ([sent], [delivered], [read]) so that the AI
+// reads it at a glance. The messages keep every field of the API answer, status included.
+type chatHistoryText struct {
+	dto.ChatHistory
+	Messages []chatHistoryTextMessage `json:"messages"`
+}
+
+// chatHistoryTextMessage is one message of the history tool's text: its time as the API sends it, with
+// the status appended when it has one.
+type chatHistoryTextMessage struct {
+	dto.ChatHistoryMessage
+	Time string `json:"time"`
+}
+
+// chatHistoryText marks the time of each message that has a status (DS-04).
+func chatHistoryTextOf(page dto.ChatHistory) chatHistoryText {
+	out := chatHistoryText{ChatHistory: page, Messages: make([]chatHistoryTextMessage, len(page.Messages))}
+	for i, m := range page.Messages {
+		at := m.Time.UTC().Format(time.RFC3339)
+		if m.Status != "" {
+			at += " [" + string(m.Status) + "]"
+		}
+		out.Messages[i] = chatHistoryTextMessage{ChatHistoryMessage: m, Time: at}
+	}
+	return out
 }
 
 // chatPath is the agent API path of a chat of a connection.
