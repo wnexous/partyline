@@ -75,6 +75,8 @@ type HistoryMessage struct {
 	ReplyTo        string
 	Quoted         string
 	QuotedFromSelf bool
+	// Status is how far a message the account sent got (DS-03); empty for a message that has none.
+	Status dto.DeliveryStatus
 	// At is when the platform says the message was written; zero is now.
 	At          time.Time
 	Attachments []HistoryAttachment
@@ -146,7 +148,7 @@ func (h *History) Record(ctx context.Context, m HistoryMessage) (kept bool, err 
 			ID: m.ID, ConnectorID: m.ConnectorID, ChatID: m.ChatID, ExternalID: m.ExternalID,
 			SenderID: m.SenderID, SenderName: m.SenderName, FromSelf: m.FromSelf, Trusted: m.Trusted && !m.FromSelf,
 			Kind: string(kind), Text: m.Text, ReplyTo: m.ReplyTo, Quoted: m.Quoted, QuotedFromSelf: m.QuotedFromSelf,
-			At: at.UnixMilli(),
+			Status: string(m.Status), At: at.UnixMilli(),
 		})
 		if err != nil || n == 0 {
 			return err
@@ -281,6 +283,21 @@ func (h *History) React(ctx context.Context, connectorID, chatID, targetID strin
 	return changed, err
 }
 
+// SetStatus records what the platform says became of a message the account sent (DS-03): sent,
+// delivered or read, matched by the connection and the platform message id only (a receipt may name the
+// chat by LID, so the chat is never used), and never backwards (a late delivered leaves a read). A
+// message of another sender and a message the history does not have change nothing. changed is false
+// when no kept message took the status.
+func (h *History) SetStatus(ctx context.Context, connectorID, externalID string, status dto.DeliveryStatus) (changed bool, err error) {
+	if connectorID == "" || externalID == "" || status == "" {
+		return false, nil
+	}
+	n, err := h.d.Store.R().SetChatHistoryStatus(ctx, db.SetChatHistoryStatusParams{
+		Status: string(status), ConnectorID: connectorID, ExternalID: externalID,
+	})
+	return n > 0, err
+}
+
 // Page reads the kept messages of a chat written at or after since, newest last: the limit newest
 // before the message before (empty: the newest of all), with whether older ones remain (CH-05). limit is
 // clamped to 1..HistoryPageMax, HistoryPageDefault when 0. A before that is not a message of the chat is
@@ -325,7 +342,7 @@ func (h *History) Page(ctx context.Context, chatID string, since time.Time, befo
 				ID: r.ID, ConnectorID: r.ConnectorID, ChatID: r.ChatID, ExternalID: r.ExternalID,
 				SenderID: r.SenderID, SenderName: r.SenderName, FromSelf: r.FromSelf, Trusted: r.Trusted,
 				Kind: dto.MessageKind(r.Kind), Text: r.Text, ReplyTo: r.ReplyTo, Quoted: r.Quoted, QuotedFromSelf: r.QuotedFromSelf,
-				At: time.UnixMilli(r.At).UTC(),
+				Status: dto.DeliveryStatus(r.Status), At: time.UnixMilli(r.At).UTC(),
 			},
 			Edited: r.Edited, Deleted: r.Deleted,
 		}

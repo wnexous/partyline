@@ -179,7 +179,7 @@ func (q *Queries) GetChatHistoryCursor(ctx context.Context, arg GetChatHistoryCu
 }
 
 const getChatHistoryMessage = `-- name: GetChatHistoryMessage :one
-SELECT seq, id, connector_id, chat_id, external_id, sender_id, sender_name, from_self, trusted, kind, text, reply_to, quoted, quoted_from_self, edited, deleted, at FROM chat_history WHERE id = ?
+SELECT seq, id, connector_id, chat_id, external_id, sender_id, sender_name, from_self, trusted, kind, text, reply_to, quoted, quoted_from_self, edited, deleted, at, status FROM chat_history WHERE id = ?
 `
 
 func (q *Queries) GetChatHistoryMessage(ctx context.Context, id string) (ChatHistory, error) {
@@ -203,6 +203,7 @@ func (q *Queries) GetChatHistoryMessage(ctx context.Context, id string) (ChatHis
 		&i.Edited,
 		&i.Deleted,
 		&i.At,
+		&i.Status,
 	)
 	return i, err
 }
@@ -220,8 +221,8 @@ func (q *Queries) GetConnectorHistoryDays(ctx context.Context, id string) (int64
 
 const insertChatHistory = `-- name: InsertChatHistory :execrows
 INSERT INTO chat_history (id, connector_id, chat_id, external_id, sender_id, sender_name, from_self, trusted,
-                          kind, text, reply_to, quoted, quoted_from_self, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          kind, text, reply_to, quoted, quoted_from_self, status, at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING
 `
 
@@ -239,6 +240,7 @@ type InsertChatHistoryParams struct {
 	ReplyTo        string
 	Quoted         string
 	QuotedFromSelf bool
+	Status         string
 	At             int64
 }
 
@@ -258,6 +260,7 @@ func (q *Queries) InsertChatHistory(ctx context.Context, arg InsertChatHistoryPa
 		arg.ReplyTo,
 		arg.Quoted,
 		arg.QuotedFromSelf,
+		arg.Status,
 		arg.At,
 	)
 	if err != nil {
@@ -294,7 +297,7 @@ func (q *Queries) InsertChatHistoryAttachment(ctx context.Context, arg InsertCha
 }
 
 const listChatHistory = `-- name: ListChatHistory :many
-SELECT seq, id, connector_id, chat_id, external_id, sender_id, sender_name, from_self, trusted, kind, text, reply_to, quoted, quoted_from_self, edited, deleted, at FROM chat_history
+SELECT seq, id, connector_id, chat_id, external_id, sender_id, sender_name, from_self, trusted, kind, text, reply_to, quoted, quoted_from_self, edited, deleted, at, status FROM chat_history
 WHERE chat_id = ?1 AND at >= ?2
   AND (at < ?3 OR (at = ?3 AND seq < ?4))
 ORDER BY at DESC, seq DESC
@@ -344,6 +347,7 @@ func (q *Queries) ListChatHistory(ctx context.Context, arg ListChatHistoryParams
 			&i.Edited,
 			&i.Deleted,
 			&i.At,
+			&i.Status,
 		); err != nil {
 			return nil, err
 		}
@@ -459,6 +463,37 @@ func (q *Queries) ListChatHistoryReactions(ctx context.Context, messageIds []str
 		return nil, err
 	}
 	return items, nil
+}
+
+const setChatHistoryStatus = `-- name: SetChatHistoryStatus :execrows
+UPDATE chat_history SET status = ?1
+WHERE seq IN (
+    SELECT h.seq FROM chat_history h
+    WHERE h.connector_id = ?2
+      AND h.from_self = 1
+      AND ((h.external_id <> '' AND h.external_id = ?3)
+           OR EXISTS (SELECT 1 FROM platform_send_parts p WHERE p.send_id = h.id AND p.external_id = ?3))
+      AND (CASE h.status WHEN 'read' THEN 3 WHEN 'delivered' THEN 2 WHEN 'sent' THEN 1 ELSE 0 END)
+          < (CASE ?1 WHEN 'read' THEN 3 WHEN 'delivered' THEN 2 WHEN 'sent' THEN 1 ELSE 0 END)
+)
+`
+
+type SetChatHistoryStatusParams struct {
+	Status      string
+	ConnectorID string
+	ExternalID  string
+}
+
+// DS-03: what the platform says became of a message the account sent, matched by the connection and
+// the platform message id (never by chat: a receipt may name the chat by LID); a status never goes
+// back, so a late Delivered leaves a Read. A later message of a send (the file after its caption, a
+// part of a long text) names the same kept message.
+func (q *Queries) SetChatHistoryStatus(ctx context.Context, arg SetChatHistoryStatusParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setChatHistoryStatus, arg.Status, arg.ConnectorID, arg.ExternalID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setConnectorHistoryDays = `-- name: SetConnectorHistoryDays :exec
