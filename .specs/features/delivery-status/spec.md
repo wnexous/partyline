@@ -27,10 +27,10 @@ so a receipt names its messages by their ids only.
    `Delivered` arrives). A message the account typed on the phone (from_self) SHALL take receipts the
    same way. A message of another sender SHALL have no status. (DS-03)
 4. WHEN the AI reads the history of a chat (API `GET` history of a chat, the channel tools `history` /
-   `fetch_history` for a connection's chat, and the web history view) THEN each message with a status
-   SHALL show it: the API field `status` (`sent`, `delivered`, `read`, omitted when none), and in the
-   text the channel tools print, a short mark after the time (`[sent]`, `[delivered]`, `[read]`).
-   Connections of Telegram, Discord and webhooks have no receipts: their messages carry no status. (DS-04)
+   `fetch_history` for a connection's chat) THEN each message with a status SHALL show it: the API field
+   `status` (`sent`, `delivered`, `read`, omitted when none), and in the text the channel tools print, a
+   short mark after the time (`[sent]`, `[delivered]`, `[read]`). Connections of Telegram, Discord and
+   webhooks have no receipts: their messages carry no status. (DS-04)
 5. WHEN a message the AI sent through a WhatsApp connection to a DM (not a group) is still not delivered
    10 minutes after the platform took it THEN the AI operating the connection SHALL get one system
    notice, through the way it already gets notices of its connections, naming the connection, the chat
@@ -50,6 +50,8 @@ no notice; not delivered: one notice; group: none; restart-free memory bound).
 
 ## Out of scope
 
+- The web app: there is no chat history view yet, so there is nothing there to show a status in. When
+  one is built it reads the API field above; this feature adds no web view.
 - `played` (a voice note was listened to): evolution-go does not send it.
 - Status of messages in group chats beyond "delivered to someone" / "read by someone".
 - Fixing the undelivered send itself: it is a bug of the whatsmeow version inside evolution-go (the
