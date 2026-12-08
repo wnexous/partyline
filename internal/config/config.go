@@ -31,6 +31,10 @@ type Config struct {
 	// WhatsAppMaxFileBytes bounds a WhatsApp media, sent or received (PARTYLINE_WHATSAPP_MAX_FILE_MB,
 	// 512 by default): evolution-go holds a media's base64 whole in its own memory, both ways.
 	WhatsAppMaxFileBytes int64
+	// WhatsAppLinkFilesBytes is the size above which a WhatsApp file goes to evolution-go as a
+	// one-time link it downloads from Partyline instead of base64 in the request
+	// (PARTYLINE_WHATSAPP_LINK_FILES_MB, 48 by default); 0 sends every file as base64 (LFL-01).
+	WhatsAppLinkFilesBytes int64
 	// LoopGuardOff turns the loop guard off (PARTYLINE_LOOP_GUARD=off; default on): AIs that post many
 	// messages in a row never pause a room (LG-06).
 	LoopGuardOff bool
@@ -111,6 +115,9 @@ func Load(getenv func(string) string) (*Config, error) {
 	}
 	if cfg.WhatsAppMaxFileBytes, err = megabytes(get("PARTYLINE_WHATSAPP_MAX_FILE_MB", "512"), false); err != nil {
 		return nil, fmt.Errorf("PARTYLINE_WHATSAPP_MAX_FILE_MB: %w", err)
+	}
+	if cfg.WhatsAppLinkFilesBytes, err = megabytes(get("PARTYLINE_WHATSAPP_LINK_FILES_MB", "48"), true); err != nil {
+		return nil, fmt.Errorf("PARTYLINE_WHATSAPP_LINK_FILES_MB: %w", err)
 	}
 	if cfg.DiskReserveBytes, err = megabytes(get("PARTYLINE_DISK_RESERVE_MB", "2048"), true); err != nil {
 		return nil, fmt.Errorf("PARTYLINE_DISK_RESERVE_MB: %w", err)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -475,6 +476,59 @@ func TestWebhookFileLinkServesTheAttachmentWithoutALogin(t *testing.T) {
 	require.True(t, strings.HasPrefix(link, "/api/v1/hooks/files/"), link)
 	require.Equal(t, "synthetic plan", string(e.env.Anon().Get(link).RequireStatus(http.StatusOK).Body), "the link works without a login")
 	e.env.Anon().Get(link[:len(link)-2]+"AA").RequireError(http.StatusNotFound, dto.ErrorCodeNotFound)
+}
+
+// lockedBuffer is a log destination a test reads while the app may still write to it.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// LFL-02, LFL-03: a one-time outbound file link needs no session (evolution-go has none), serves the
+// file with its type, length and name twice at most, dies with its send, answers 404 for an unknown
+// token, and never puts its token in the log.
+func TestOutFileLinkServesTheFileWithoutALogin(t *testing.T) {
+	var log lockedBuffer
+	e := newHookEnv(t, testkit.WithLogger(slog.New(slog.NewTextHandler(&log, nil))))
+	content := "synthetic plan"
+	plan := func(content string) connectors.OutFile {
+		return connectors.OutFile{Name: "plan.txt", Mime: "text/plain", Size: int64(len(content)), Open: func() (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader(content)), nil
+		}}
+	}
+	link, _ := e.env.App.OutFileLinks.URL(plan(content))
+	require.NotEmpty(t, link, "the hook fixture allows private networks, so evolution-go can fetch it")
+	path := strings.TrimPrefix(link, e.env.App.Config.PublicURL.String())
+	require.True(t, strings.HasPrefix(path, connectors.OutFileLinkPath), path)
+
+	for i := 0; i < connectors.OutFileLinkDownloads; i++ {
+		resp := e.env.Anon().Get(path).RequireStatus(http.StatusOK)
+		require.Equal(t, "text/plain", resp.Header.Get("Content-Type"))
+		require.Equal(t, strconv.Itoa(len(content)), resp.Header.Get("Content-Length"))
+		require.Equal(t, "attachment; filename=plan.txt", resp.Header.Get("Content-Disposition"))
+		require.Equal(t, content, string(resp.Body))
+	}
+	e.env.Anon().Get(path).RequireError(http.StatusNotFound, dto.ErrorCodeNotFound)
+
+	link, release := e.env.App.OutFileLinks.URL(plan("the report"))
+	released := strings.TrimPrefix(link, e.env.App.Config.PublicURL.String())
+	release()
+	e.env.Anon().Get(released).RequireError(http.StatusNotFound, dto.ErrorCodeNotFound)
+	e.env.Anon().Get(connectors.OutFileLinkPath+"unknown-token").RequireError(http.StatusNotFound, dto.ErrorCodeNotFound)
+
+	require.NotContains(t, log.String(), strings.TrimPrefix(released, connectors.OutFileLinkPath), "the token is never logged")
 }
 
 // HOOK-03, CID-18: a non-2xx answer is a failed attempt. The AI is told so right away, with the

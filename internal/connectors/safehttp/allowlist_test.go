@@ -88,3 +88,26 @@ func TestAllowlistLetsListedPrivateDestinationsThrough(t *testing.T) {
 }
 
 func mustPrefix(s string) netip.Prefix { return netip.MustParsePrefix(s) }
+
+// S6: a caller that must know whether a connector could reach a destination, without dialing, asks
+// Allows with the host of a URL and its port (name entries and address entries alike).
+func TestAllowlistReportsWhetherAHostIsListed(t *testing.T) {
+	a, err := ParseAllowlist("10.0.0.0/8, 192.168.1.20:8088, localhost:8088, Evolution.LAN.")
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		host, port string
+		want       bool
+	}{
+		{"localhost", "8088", true},
+		{"localhost", "8089", false},
+		{"evolution.lan", "80", true},
+		{"10.1.2.3", "443", true},
+		{"192.168.1.20", "8088", true},
+		{"192.168.1.20", "8089", false},
+		{"example.test", "443", false},
+	} {
+		require.Equal(t, tc.want, a.Allows(tc.host, tc.port), "%s:%s", tc.host, tc.port)
+	}
+	var none *Allowlist
+	require.False(t, none.Allows("localhost", "8088"), "no allowlist lists nothing")
+}

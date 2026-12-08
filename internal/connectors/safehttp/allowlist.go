@@ -98,6 +98,19 @@ func validHost(h string) bool {
 	return true
 }
 
+// Allows reports whether the destination host (a name or an IP address, as in a URL) and port are
+// listed, without dialing: a caller that must know whether a connector could reach it asks here.
+func (a *Allowlist) Allows(host, port string) bool {
+	if a == nil {
+		return false
+	}
+	if a.allowsHost(host, port) {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && a.allowsAddr(addr, port)
+}
+
 // allowsAddr reports whether the dialed address and port are listed.
 func (a *Allowlist) allowsAddr(addr netip.Addr, port string) bool {
 	if a == nil {

@@ -55,6 +55,9 @@ type Deps struct {
 	// signed attachment links of GET /api/v1/hooks/files/{token}.
 	Hooks     HookSource
 	FileLinks *connectors.FileLinks
+	// OutFileLinks resolves the one-time links a WhatsApp send offers evolution-go for a large file
+	// (GET /api/v1/hooks/outfiles/{token}, LFL-02).
+	OutFileLinks *connectors.OutFileLinks
 	// Crashes counts the connectors that keep crashing: /readyz reports the server degraded while
 	// there are some, and stays 200 (CON-15).
 	Crashes CrashSource

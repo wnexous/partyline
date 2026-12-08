@@ -107,10 +107,11 @@ func BuiltinKinds() []connectors.Kind {
 	return BuiltinKindsFor(&config.Config{})
 }
 
-// BuiltinKindsFor is BuiltinKinds with the settings of cfg (PARTYLINE_WHATSAPP_MAX_FILE_MB).
+// BuiltinKindsFor is BuiltinKinds with the settings of cfg (PARTYLINE_WHATSAPP_MAX_FILE_MB and
+// PARTYLINE_WHATSAPP_LINK_FILES_MB).
 func BuiltinKindsFor(cfg *config.Config) []connectors.Kind {
 	return []connectors.Kind{
-		whatsapp.KindWithLimit(cfg.WhatsAppMaxFileBytes),
+		whatsapp.KindWithLimits(cfg.WhatsAppMaxFileBytes, cfg.WhatsAppLinkFilesBytes),
 		telegram.Kind(),
 		discord.Kind(),
 		webhook.Kind(),
@@ -168,6 +169,9 @@ type App struct {
 	ConnectorManager *connectors.Manager
 	// Sends sends what an AI answers through a connection it operates (AD-015).
 	Sends *connectors.Sends
+	// OutFileLinks serves the one-time links a WhatsApp send offers evolution-go for a large file
+	// (LFL-02).
+	OutFileLinks *connectors.OutFileLinks
 	// Identities links chat accounts to users (pairing codes).
 	Identities *identities.Service
 	// Devices approves new machines (partyline setup --browser).
@@ -336,9 +340,10 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 		FreeSpace: func() (int64, bool) { return freeSpace(filepath.Join(cfg.DataDir, BlobsDir)) }, ReserveBytes: cfg.DiskReserveBytes,
 	})
 	fileLinks := connectors.NewFileLinks(box, st, cfg.PublicURL, opts.Now)
+	a.OutFileLinks = connectors.NewOutFileLinks(cfg.PublicURL, cfg.AllowPrivateNetworks, cfg.PrivateNetworkAllowlist, opts.Now)
 	a.ConnectorManager = connectors.NewManager(connectors.ManagerDeps{
 		Store: st, Bus: bus, Box: box, Kinds: registry, Logger: opts.Logger, UserAgent: "partyline/" + version,
-		FileURL: fileLinks.URL, AllowPrivateNetworks: cfg.AllowPrivateNetworks,
+		FileURL: fileLinks.URL, OutFileLink: a.OutFileLinks.URL, AllowPrivateNetworks: cfg.AllowPrivateNetworks,
 		PrivateAllowlist: cfg.PrivateNetworkAllowlist, MaxMediaBytes: cfg.MaxUploadBytes, MaxFileBytes: cfg.MaxFileBytes,
 		Replays: connectors.NewReplays(st),
 		Inbound: pipeline.Handle, MigrateChat: pipeline.MigrateChat, Receipt: a.Receipts.Receipt, Wait: opts.ConnectorWait,
@@ -399,6 +404,7 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 		Hooks:         a.ConnectorManager,
 		Crashes:       a.ConnectorManager,
 		FileLinks:     fileLinks,
+		OutFileLinks:  a.OutFileLinks,
 		Blobs:         blobs,
 		Uploads:       uploadSvc,
 		Audit:         auditLog,

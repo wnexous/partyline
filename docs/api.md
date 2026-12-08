@@ -417,7 +417,14 @@ written). Each platform's own limit applies, checked before anything goes out:
 A larger file is 413 `file_too_large` with `details.max_size` (bytes) and `details.platform` (the
 kind's label). The send is answered when the platform took the file, so a large file keeps the
 request open for its upload to the platform; the attempt is bounded by 90 seconds and a second for
-every MB. Inbound media (a photo or video someone sends to the account) are downloaded into the blob
+every MB. On WhatsApp, a file over `PARTYLINE_WHATSAPP_LINK_FILES_MB` (48 MB by default) does not go inside
+the request at all: the send offers evolution-go a one-time link under `PARTYLINE_PUBLIC_URL`
+(`GET /api/v1/hooks/outfiles/{token}`, no session, valid 30 minutes and two downloads) and
+evolution-go downloads the file from Partyline before it uploads it to WhatsApp; the link is
+unguessable and dies with the send. evolution-go must therefore reach the server's public URL: an
+https public URL, or a private one covered by `PARTYLINE_ALLOW_PRIVATE_NETWORKS` or
+`PARTYLINE_PRIVATE_NETWORK_ALLOWLIST`. When it cannot, the file goes as base64 as before, and a
+platform that cannot fetch the link fails the send with 422 `platform_refused` saying so. Inbound media (a photo or video someone sends to the account) are downloaded into the blob
 store as streams too, up to `PARTYLINE_MAX_FILE_MB`; WhatsApp media that evolution-go puts inline in
 its WebSocket events stay bounded by `PARTYLINE_MAX_UPLOAD_MB`, since a frame is read whole.
 
