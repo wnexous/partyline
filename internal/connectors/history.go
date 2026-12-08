@@ -156,7 +156,7 @@ func (p *Pipeline) backfill(ctx context.Context, src Source, m Inbound) error {
 // not kept) and the message it quotes when the history has it; a reaction on the message it targets. A
 // send that failed was never in the chat and is not kept. Failures are logged without content: the
 // send is over either way (CH-04).
-func (s *Sends) keep(ctx context.Context, send db.PlatformSend, platformID string, d delivery) {
+func (s *Sends) keep(ctx context.Context, send db.PlatformSend, connectorKind, platformID string, d delivery) {
 	if s.d.History == nil {
 		return
 	}
@@ -169,6 +169,9 @@ func (s *Sends) keep(ctx context.Context, send db.PlatformSend, platformID strin
 		m := platform.HistoryMessage{
 			ID: send.ID, ConnectorID: send.ConnectorID, ChatID: send.ChatID, ExternalID: platformID,
 			FromSelf: true, Kind: dto.MessageKindText, Text: send.Text, At: s.d.Now(),
+		}
+		if reportsReceipts(s.d.Kinds, connectorKind) {
+			m.Status = dto.DeliveryStatusSent // DS-03: the platform took it
 		}
 		if d.file != nil {
 			m.Kind = fileKind(d.file.Mime)
@@ -191,6 +194,16 @@ func (s *Sends) keep(ctx context.Context, send db.PlatformSend, platformID strin
 	if err != nil {
 		s.d.Logger.Warn("connectors: chat history failed", "connector_id", send.ConnectorID, "send_id", send.ID, "err", err)
 	}
+}
+
+// watch starts waiting for the delivery receipt of a send the platform took (DS-05): a message that stays
+// undelivered for DeliveryNotice gives the AI that sent it one notice. A reaction is no message, and a
+// platform that reports no receipts has nothing to wait for.
+func (s *Sends) watch(ctx context.Context, send db.PlatformSend, platformID string, d delivery) {
+	if s.d.Receipts == nil || d.react != nil {
+		return
+	}
+	s.d.Receipts.Sent(ctx, send.ConnectorID, send.ChatID, platformID)
 }
 
 // fileKind is the message kind of a file sent with the given type.

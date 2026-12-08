@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wnexous/partyline/internal/api/dto"
+	"github.com/wnexous/partyline/internal/connectors"
 	"github.com/wnexous/partyline/internal/platform"
 )
 
@@ -94,4 +95,37 @@ func TestToolFetchHistoryAsksThePlatform(t *testing.T) {
 	text, isErr = s.call("fetch_history", toolArgs("connection", c.conn))
 	require.True(t, isErr)
 	require.Equal(t, "chat is required", text)
+}
+
+// DS-04: the history tool's text marks the status right after the time of each message that has one
+// ([sent], [delivered], [read]) and leaves a message without a status unmarked.
+func TestDS04HistoryToolMarksTheStatusAfterTheTime(t *testing.T) {
+	c := newConnectionChanOfKind(t, func(k *connectors.Kind) { k.CanReceipts = true })
+	c.keepHistory(30)
+	s := c.connected(c.options())
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	kept, err := c.env.App.History.Record(context.Background(), platform.HistoryMessage{
+		ConnectorID: c.conn, ChatID: c.dm.ID, ExternalID: "OUT1", FromSelf: true, Text: "on its way",
+		Status: dto.DeliveryStatusDelivered, At: at,
+	})
+	require.NoError(t, err)
+	require.True(t, kept)
+	c.kept(c.dm.ID, "M1", "hello", at.Add(-time.Minute))
+
+	text, isErr := s.call("history", toolArgs("connection", c.conn, "chat", c.dm.ID))
+	require.False(t, isErr, text)
+	require.Contains(t, text, `"time":"`+at.UTC().Format(time.RFC3339)+` [delivered]"`)
+	require.Contains(t, text, `"status":"delivered"`)
+	require.NotContains(t, text, "[sent]")
+
+	var page struct {
+		Messages []struct {
+			Time   string             `json:"time"`
+			Status dto.DeliveryStatus `json:"status"`
+		} `json:"messages"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(text), &page))
+	require.Len(t, page.Messages, 2)
+	require.Equal(t, at.UTC().Format(time.RFC3339)+" [delivered]", page.Messages[1].Time)
+	require.Empty(t, page.Messages[0].Status)
 }

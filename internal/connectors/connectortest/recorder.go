@@ -18,13 +18,14 @@ type Recorder struct {
 	details    chan string
 	migrations chan Migration
 	accounts   chan string
+	receipts   chan connectors.Receipt
 }
 
 // NewRecorder returns an empty Recorder.
 func NewRecorder() *Recorder {
 	return &Recorder{
 		inbound: make(chan connectors.Inbound, 64), statuses: make(chan connectors.Status, 64), details: make(chan string, 64),
-		migrations: make(chan Migration, 64), accounts: make(chan string, 64),
+		migrations: make(chan Migration, 64), accounts: make(chan string, 64), receipts: make(chan connectors.Receipt, 64),
 	}
 }
 
@@ -46,6 +47,18 @@ func (r *Recorder) MigrateChat(_ context.Context, oldID, newID string) {
 
 // Account implements connectors.Handler.
 func (r *Recorder) Account(label string) { r.accounts <- label }
+
+// Receipt implements connectors.Handler.
+func (r *Recorder) Receipt(_ context.Context, rec connectors.Receipt) { r.receipts <- rec }
+
+// NextReceipt waits for the next reported receipt.
+func (r *Recorder) NextReceipt(t testing.TB) connectors.Receipt {
+	t.Helper()
+	return next(t, r.receipts, "receipt")
+}
+
+// NoReceipt reports whether no receipt is waiting.
+func (r *Recorder) NoReceipt() bool { return len(r.receipts) == 0 }
 
 // NextAccount waits for the next reported account label.
 func (r *Recorder) NextAccount(t testing.TB) string {

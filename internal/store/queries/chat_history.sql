@@ -8,8 +8,8 @@ SELECT history_days FROM connectors WHERE id = ?;
 -- name: InsertChatHistory :execrows
 -- CH-02: a platform message of a chat is kept once (CH-08 dedupe); a repeat changes nothing.
 INSERT INTO chat_history (id, connector_id, chat_id, external_id, sender_id, sender_name, from_self, trusted,
-                          kind, text, reply_to, quoted, quoted_from_self, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          kind, text, reply_to, quoted, quoted_from_self, status, at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING;
 
 -- name: InsertChatHistoryAttachment :exec
@@ -24,6 +24,22 @@ WHERE connector_id = ? AND chat_id = ? AND external_id = ? AND external_id <> ''
 
 -- name: GetChatHistoryMessage :one
 SELECT * FROM chat_history WHERE id = ?;
+
+-- name: SetChatHistoryStatus :execrows
+-- DS-03: what the platform says became of a message the account sent, matched by the connection and
+-- the platform message id (never by chat: a receipt may name the chat by LID); a status never goes
+-- back, so a late Delivered leaves a Read. A later message of a send (the file after its caption, a
+-- part of a long text) names the same kept message.
+UPDATE chat_history SET status = sqlc.arg(status)
+WHERE seq IN (
+    SELECT h.seq FROM chat_history h
+    WHERE h.connector_id = sqlc.arg(connector_id)
+      AND h.from_self = 1
+      AND ((h.external_id <> '' AND h.external_id = sqlc.arg(external_id))
+           OR EXISTS (SELECT 1 FROM platform_send_parts p WHERE p.send_id = h.id AND p.external_id = sqlc.arg(external_id)))
+      AND (CASE h.status WHEN 'read' THEN 3 WHEN 'delivered' THEN 2 WHEN 'sent' THEN 1 ELSE 0 END)
+          < (CASE sqlc.arg(status) WHEN 'read' THEN 3 WHEN 'delivered' THEN 2 WHEN 'sent' THEN 1 ELSE 0 END)
+);
 
 -- name: EditChatHistory :execrows
 -- CH-02: an edit shows the new text; a deleted message stays deleted.

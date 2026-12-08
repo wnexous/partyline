@@ -59,8 +59,19 @@ type inboundEnv struct {
 // by her AI "relay" (a connection runs once an AI operates it, CID-02).
 func newInboundEnv(t *testing.T, opts ...testkit.Option) *inboundEnv {
 	t.Helper()
+	return newInboundEnvKind(t, nil, opts...)
+}
+
+// newInboundEnvKind is newInboundEnv for a variant of the fake kind: tune changes the kind before it is
+// registered (e.g. a platform that reports delivery receipts, DS-02).
+func newInboundEnvKind(t *testing.T, tune func(*connectors.Kind), opts ...testkit.Option) *inboundEnv {
+	t.Helper()
 	fake := connectortest.New()
-	opts = append(opts, testkit.WithConnectorKinds(fake.Kind()), testkit.WithEnv(map[string]string{"PARTYLINE_MAX_UPLOAD_MB": "1", "PARTYLINE_MAX_FILE_MB": "1"}))
+	kind := fake.Kind()
+	if tune != nil {
+		tune(&kind)
+	}
+	opts = append(opts, testkit.WithConnectorKinds(kind), testkit.WithEnv(map[string]string{"PARTYLINE_MAX_UPLOAD_MB": "1", "PARTYLINE_MAX_FILE_MB": "1"}))
 	env := testkit.New(t, opts...)
 	alice := env.NewUser("alice")
 	on := true

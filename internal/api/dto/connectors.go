@@ -361,6 +361,18 @@ type ChatHistory struct {
 	HasMore bool `json:"has_more"`
 }
 
+// DeliveryStatus is how far a message the account itself sent got (DS-03): sent when the platform took
+// it, delivered when a device of the person got it, read when the person read it. A message without one
+// (another sender's, or a platform that reports no receipts) has none.
+type DeliveryStatus string
+
+// The statuses of a message the account sent (DS-03).
+const (
+	DeliveryStatusSent      DeliveryStatus = "sent"
+	DeliveryStatusDelivered DeliveryStatus = "delivered"
+	DeliveryStatusRead      DeliveryStatus = "read"
+)
+
 // ChatHistoryMessage is a kept message of a chat (CH-02, CH-05).
 type ChatHistoryMessage struct {
 	// MessageID is the id the AI knew the message by: the delivered message's message_id, the id a send
@@ -368,13 +380,16 @@ type ChatHistoryMessage struct {
 	MessageID string `json:"message_id"`
 	// From is the sender's name, "you" for the account itself (the AI's sends and what was typed on the
 	// platform); SenderID is the sender's platform id.
-	From     string      `json:"from"`
-	SenderID string      `json:"sender_id,omitempty"`
-	FromSelf bool        `json:"from_self"`
-	Trusted  bool        `json:"trusted"`
-	Time     time.Time   `json:"time"`
-	Kind     MessageKind `json:"kind"`
-	Text     string      `json:"text"`
+	From     string    `json:"from"`
+	SenderID string    `json:"sender_id,omitempty"`
+	FromSelf bool      `json:"from_self"`
+	Trusted  bool      `json:"trusted"`
+	Time     time.Time `json:"time"`
+	// Status is how far a message the account sent got (DS-03): sent, delivered or read; left out
+	// when it has none.
+	Status DeliveryStatus `json:"status,omitempty"`
+	Kind   MessageKind    `json:"kind"`
+	Text   string         `json:"text"`
 	// Attachments are named; ID is set while the file can still be downloaded.
 	Attachments []ChatHistoryAttachment `json:"attachments,omitempty"`
 	// ReplyTo, Quoted and QuotedFromSelf tell the message this one quotes (QC-01..QC-03).

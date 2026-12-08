@@ -70,7 +70,8 @@ func New() *Fake {
 // Kind returns the fake kind: a required secret "token", an optional "label" and chat listing.
 func (f *Fake) Kind() connectors.Kind {
 	return connectors.Kind{
-		Name: KindName, Label: "Fake", CanListChats: true, CanReact: true, CanSendFiles: true, CanFetchHistory: true, Address: Address,
+		Name: KindName, Label: "Fake", CanListChats: true, CanReact: true, CanSendFiles: true, CanFetchHistory: true,
+		Address: Address,
 		Fields: []connectors.Field{
 			{Name: "token", Label: "Token", Type: dto.FieldTypeSecret, Required: true},
 			{Name: "label", Label: "Label", Type: dto.FieldTypeString},
@@ -511,6 +512,10 @@ func (i *Instance) Account(label string) { i.handler().Account(label) }
 
 // Emit hands a received message to the handler of the current Run.
 func (i *Instance) Emit(ctx context.Context, m connectors.Inbound) { i.handler().Inbound(ctx, m) }
+
+// Receipt reports what the platform says became of the messages the account sent through the handler of
+// the current Run.
+func (i *Instance) Receipt(ctx context.Context, r connectors.Receipt) { i.handler().Receipt(ctx, r) }
 
 func (i *Instance) handler() connectors.Handler {
 	i.mu.Lock()

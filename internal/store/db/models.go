@@ -171,6 +171,7 @@ type ChatHistory struct {
 	Edited         bool
 	Deleted        bool
 	At             int64
+	Status         string
 }
 
 type ChatHistoryAttachment struct {

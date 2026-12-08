@@ -1450,6 +1450,18 @@ export interface ChatHistory {
   has_more: boolean;
 }
 /**
+ * DeliveryStatus is how far a message the account itself sent got (DS-03): sent when the platform took
+ * it, delivered when a device of the person got it, read when the person read it. A message without one
+ * (another sender's, or a platform that reports no receipts) has none.
+ */
+export const DeliveryStatusSent = "sent";
+export const DeliveryStatusDelivered = "delivered";
+export const DeliveryStatusRead = "read";
+/**
+ * The statuses of a message the account sent (DS-03).
+ */
+export type DeliveryStatus = typeof DeliveryStatusSent | typeof DeliveryStatusDelivered | typeof DeliveryStatusRead;
+/**
  * ChatHistoryMessage is a kept message of a chat (CH-02, CH-05).
  */
 export interface ChatHistoryMessage {
@@ -1467,6 +1479,11 @@ export interface ChatHistoryMessage {
   from_self: boolean;
   trusted: boolean;
   time: string /* RFC 3339 */;
+  /**
+   * Status is how far a message the account sent got (DS-03): sent, delivered or read; left out
+   * when it has none.
+   */
+  status?: DeliveryStatus;
   kind: MessageKind;
   text: string;
   /**

@@ -169,7 +169,7 @@ func toChatHistory(page connectors.HistoryPage) dto.ChatHistory {
 	for i, m := range page.Messages {
 		msg := dto.ChatHistoryMessage{
 			MessageID: m.ID, From: historyFrom(m.FromSelf, m.SenderName, m.SenderID), FromSelf: m.FromSelf,
-			Trusted: m.Trusted && !m.FromSelf, Time: m.At, Kind: m.Kind, Text: m.Text,
+			Trusted: m.Trusted && !m.FromSelf, Time: m.At, Status: m.Status, Kind: m.Kind, Text: m.Text,
 			ReplyTo: m.ReplyTo, Quoted: m.Quoted, QuotedFromSelf: m.QuotedFromSelf, Edited: m.Edited, Deleted: m.Deleted,
 		}
 		if !m.FromSelf {

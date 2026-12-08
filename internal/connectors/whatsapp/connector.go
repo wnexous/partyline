@@ -73,8 +73,8 @@ func KindWithLimit(limit int64) connectors.Kind {
 	limit = fileLimit(limit)
 	return connectors.Kind{
 		Name: KindName, Label: "WhatsApp (evolution-go)", CanListChats: true, CanReact: true, CanSendFiles: true,
-		CanFetchHistory: true,
-		MaxFileBytes:    limit,
+		CanFetchHistory: true, CanReceipts: true,
+		MaxFileBytes: limit,
 		Fields: []connectors.Field{
 			{Name: "base_url", Label: "evolution-go URL", Type: dto.FieldTypeURL, Required: true, Endpoint: true,
 				Help: "e.g. https://evolution.example.com"},
@@ -414,7 +414,14 @@ func (c *Connector) handle(ctx, life context.Context, h connectors.Handler, data
 		c.log.Warn("whatsapp: undecodable frame")
 		return
 	}
-	if ev.Event != "Message" || !c.uses(ev.InstanceName) {
+	if !c.uses(ev.InstanceName) {
+		return
+	}
+	if ev.Event == receiptEvent {
+		c.handleReceipt(ctx, h, data) // DS-02: no message, only what became of one
+		return
+	}
+	if ev.Event != "Message" {
 		return
 	}
 	p, err := Parse(ev)

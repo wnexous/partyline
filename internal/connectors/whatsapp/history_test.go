@@ -203,11 +203,11 @@ func (f *fakeEvolution) connects() []map[string]any {
 	return out
 }
 
-// CH-10: the connector keeps its instance sending what it needs: when it starts, it turns the WebSocket
-// on and subscribes MESSAGE, and HISTORY_SYNC while the connection keeps its history, keeping the
-// instance's other events and outputs; a re-pair that turned the WebSocket off is mended at the next
-// look; a number that is not logged in is never touched (that would start a QR pairing); an instance
-// already right is not asked again.
+// CH-10, DS-01: the connector keeps its instance sending what it needs: when it starts, it turns the
+// WebSocket on and subscribes MESSAGE, READ_RECEIPT and HISTORY_SYNC while the connection keeps its
+// history, keeping the instance's other events and outputs; a re-pair that turned the WebSocket off is
+// mended at the next look; a number that is not logged in is never touched (that would start a QR
+// pairing); an instance already right is not asked again.
 func TestCH10TheConnectorSubscribesItsInstance(t *testing.T) {
 	f := newFakeEvolution(t)
 	f.setInstance(testInstance, map[string]any{
@@ -224,7 +224,7 @@ func TestCH10TheConnectorSubscribesItsInstance(t *testing.T) {
 	req := f.next("/instance/connect")
 	require.Equal(t, acmeToken, req.APIKey, "the instance's own token")
 	require.Equal(t, map[string]any{
-		"subscribe": []any{"MESSAGE", "CONNECTION", "HISTORY_SYNC"}, "websocketEnable": "enabled",
+		"subscribe": []any{"MESSAGE", "CONNECTION", "READ_RECEIPT", "HISTORY_SYNC"}, "websocketEnable": "enabled",
 		"webhookUrl": "https://hooks.example.com/in", "rabbitmqEnable": "enabled", "natsEnable": "",
 	}, req.Body)
 
@@ -242,7 +242,7 @@ func TestCH10TheConnectorSubscribesItsInstance(t *testing.T) {
 	keeps = false
 	mu.Unlock()
 	check(t, checks)
-	require.Equal(t, []any{"MESSAGE", "CONNECTION"}, f.next("/instance/connect").Body["subscribe"])
+	require.Equal(t, []any{"MESSAGE", "CONNECTION", "READ_RECEIPT"}, f.next("/instance/connect").Body["subscribe"])
 
 	// A number that is not logged in is never asked: it would start a QR pairing.
 	f.setInstance(testInstance, map[string]any{"connected": false, "websocketEnable": ""})

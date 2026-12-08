@@ -129,6 +129,9 @@ type ManagerDeps struct {
 	Inbound func(ctx context.Context, src Source, m Inbound)
 	// MigrateChat moves a chat of a running connector to a new platform id; nil ignores it.
 	MigrateChat func(ctx context.Context, src Source, oldID, newID string)
+	// Receipt receives what a running connector reports became of the messages it sent (DS-02); nil
+	// drops them.
+	Receipt func(ctx context.Context, connectorID string, r Receipt)
 	// Wait sleeps for d or until ctx is done; defaults to a timer. Tests pass a fake clock.
 	Wait func(ctx context.Context, d time.Duration) error
 	// Now returns the current time, which tells how long a run lasted (CON-15); defaults to time.Now.
@@ -711,6 +714,15 @@ func (h handler) MigrateChat(ctx context.Context, oldID, newID string) {
 			return
 		}
 		h.m.d.MigrateChat(ctx, h.source(), oldID, newID)
+	})
+}
+
+func (h handler) Receipt(ctx context.Context, r Receipt) {
+	h.guard("receipt", func() {
+		if h.m.d.Receipt == nil || h.m.current(h.s.id) != h.s {
+			return
+		}
+		h.m.d.Receipt(ctx, h.s.id, r)
 	})
 }
 

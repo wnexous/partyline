@@ -157,6 +157,9 @@ type App struct {
 	Platform *platform.Queue
 	// History is the chat history of the connections that keep one (CH-01..CH-10).
 	History *platform.History
+	// Receipts applies the delivery receipts of the platforms that report them (DS-02, DS-03) and
+	// notices the AI of a message that stays undelivered (DS-05).
+	Receipts *connectors.Receipts
 	// Presence tracks connected agents; Agents is the agent registry.
 	Presence *agents.Presence
 	Agents   *agents.Registry
@@ -322,6 +325,11 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 		freeSpace = diskspace.Free
 	}
 	a.History = platform.NewHistory(platform.HistoryDeps{Store: st, Now: opts.Now})
+	a.Receipts = connectors.NewReceipts(connectors.ReceiptsDeps{
+		Store: st, History: a.History, Kinds: registry, Logger: opts.Logger, Now: opts.Now,
+		// DS-05: a notice reaches the AI the way the notices of its connections already do.
+		Notify: func(agentID, text string) bool { return a.Gateway.Notice(agentID, dto.RoomRef{}, text) },
+	})
 	pipeline := connectors.NewPipeline(connectors.PipelineDeps{
 		Store: st, Bus: bus, Blobs: blobs, Identities: a.Identities, Trust: authz, Queue: a.Platform, History: a.History,
 		Sent: sentIDs, Wait: opts.InboundWait, MaxFileBytes: cfg.MaxFileBytes, Logger: opts.Logger, Now: opts.Now,
@@ -333,11 +341,11 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 		FileURL: fileLinks.URL, AllowPrivateNetworks: cfg.AllowPrivateNetworks,
 		PrivateAllowlist: cfg.PrivateNetworkAllowlist, MaxMediaBytes: cfg.MaxUploadBytes, MaxFileBytes: cfg.MaxFileBytes,
 		Replays: connectors.NewReplays(st),
-		Inbound: pipeline.Handle, MigrateChat: pipeline.MigrateChat, Wait: opts.ConnectorWait,
+		Inbound: pipeline.Handle, MigrateChat: pipeline.MigrateChat, Receipt: a.Receipts.Receipt, Wait: opts.ConnectorWait,
 	})
 	a.Sends = connectors.NewSends(connectors.SendsDeps{
 		Store: st, Transport: a.ConnectorManager, Sent: sentIDs, Now: opts.Now, Logger: opts.Logger, History: a.History,
-		Kinds: registry, Bus: bus, AllowNewChat: a.Agents.AllowNewChat,
+		Receipts: a.Receipts, Kinds: registry, Bus: bus, AllowNewChat: a.Agents.AllowNewChat,
 		// TP-03a: the accounts of connections that type are shown online while they send, and offline again
 		// after an idle window (the worker sweeps them).
 		Presence: connectors.NewPresence(connectors.PresenceDeps{Set: a.ConnectorManager.SetPresence, Now: opts.Now, Logger: opts.Logger}),
@@ -495,6 +503,7 @@ func (a *App) Start(ctx context.Context) error {
 	a.background(bg, "chat-history-purge", func(ctx context.Context) error {
 		return a.History.Run(ctx, platform.PurgeInterval, a.Logger)
 	})
+	a.background(bg, "delivery-notices", a.Receipts.Run)
 	a.background(bg, "schedules", a.Schedules.Run)
 	a.background(bg, "uploads", func(ctx context.Context) error {
 		return a.Uploads.Run(ctx, uploads.SweepInterval, a.Logger)
