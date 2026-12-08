@@ -107,10 +107,11 @@ func BuiltinKinds() []connectors.Kind {
 	return BuiltinKindsFor(&config.Config{})
 }
 
-// BuiltinKindsFor is BuiltinKinds with the settings of cfg (PARTYLINE_WHATSAPP_MAX_FILE_MB).
+// BuiltinKindsFor is BuiltinKinds with the settings of cfg (PARTYLINE_WHATSAPP_MAX_FILE_MB and
+// PARTYLINE_WHATSAPP_LINK_FILES_MB).
 func BuiltinKindsFor(cfg *config.Config) []connectors.Kind {
 	return []connectors.Kind{
-		whatsapp.KindWithLimit(cfg.WhatsAppMaxFileBytes),
+		whatsapp.KindWithLimits(cfg.WhatsAppMaxFileBytes, cfg.WhatsAppLinkFilesBytes),
 		telegram.Kind(),
 		discord.Kind(),
 		webhook.Kind(),

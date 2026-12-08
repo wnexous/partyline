@@ -26,6 +26,7 @@ func TestLoadDefaults(t *testing.T) {
 	require.Equal(t, int64(95<<20), cfg.MaxUploadBytes)
 	require.Equal(t, int64(5120<<20), cfg.MaxFileBytes, "LF-03: a file of up to 5 GB goes through chunks")
 	require.Equal(t, int64(512<<20), cfg.WhatsAppMaxFileBytes, "a WhatsApp media of up to 512 MB")
+	require.Equal(t, int64(48<<20), cfg.WhatsAppLinkFilesBytes, "LFL-01: WhatsApp files over 48 MB go as a link")
 	require.Equal(t, int64(2048<<20), cfg.DiskReserveBytes, "LF-07: 2 GB stay free on the data disk")
 	require.Equal(t, slog.LevelInfo, cfg.LogLevel)
 	require.Equal(t, "json", cfg.LogFormat)
@@ -50,6 +51,7 @@ func TestLoadOverrides(t *testing.T) {
 		"PARTYLINE_MAX_UPLOAD_MB":             "10",
 		"PARTYLINE_MAX_FILE_MB":               "20480",
 		"PARTYLINE_WHATSAPP_MAX_FILE_MB":      "100",
+		"PARTYLINE_WHATSAPP_LINK_FILES_MB":    "24",
 		"PARTYLINE_DISK_RESERVE_MB":           "0",
 		"PARTYLINE_LOG_LEVEL":                 "debug",
 		"PARTYLINE_LOG_FORMAT":                "text",
@@ -70,6 +72,7 @@ func TestLoadOverrides(t *testing.T) {
 	require.Equal(t, int64(10<<20), cfg.MaxUploadBytes)
 	require.Equal(t, int64(20480<<20), cfg.MaxFileBytes)
 	require.Equal(t, int64(100<<20), cfg.WhatsAppMaxFileBytes)
+	require.Equal(t, int64(24<<20), cfg.WhatsAppLinkFilesBytes)
 	require.Zero(t, cfg.DiskReserveBytes, "LF-07: a reserve of 0 is a value")
 	require.Equal(t, slog.LevelDebug, cfg.LogLevel)
 	require.Equal(t, "text", cfg.LogFormat)
@@ -156,15 +159,26 @@ func TestLoadRejectsNonPositiveUpload(t *testing.T) {
 // LF-03, LF-07: the sizes of an upload session are whole MiB that fit in bytes.
 func TestLoadRejectsBadFileSizes(t *testing.T) {
 	for name, values := range map[string][]string{
-		"PARTYLINE_MAX_FILE_MB":          {"0", "-1", "5GB", "9223372036854775807"},
-		"PARTYLINE_WHATSAPP_MAX_FILE_MB": {"0", "-1", "512MB"},
-		"PARTYLINE_DISK_RESERVE_MB":      {"-1", "lots", "9223372036854775807"},
+		"PARTYLINE_MAX_FILE_MB":            {"0", "-1", "5GB", "9223372036854775807"},
+		"PARTYLINE_WHATSAPP_MAX_FILE_MB":   {"0", "-1", "512MB"},
+		"PARTYLINE_WHATSAPP_LINK_FILES_MB": {"-1", "-5", "48MB", "9223372036854775807"},
+		"PARTYLINE_DISK_RESERVE_MB":        {"-1", "lots", "9223372036854775807"},
 	} {
 		for _, value := range values {
 			_, err := Load(env(map[string]string{name: value}))
 			require.ErrorContains(t, err, name, value)
 		}
 	}
+}
+
+// LFL-01: PARTYLINE_WHATSAPP_LINK_FILES_MB is a size from 0 (links off, every file as base64) up.
+func TestLoadWhatsAppLinkFiles(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"PARTYLINE_WHATSAPP_LINK_FILES_MB": "0"}))
+	require.NoError(t, err)
+	require.Zero(t, cfg.WhatsAppLinkFilesBytes, "0 turns links off")
+	cfg, err = Load(env(map[string]string{"PARTYLINE_WHATSAPP_LINK_FILES_MB": "64"}))
+	require.NoError(t, err)
+	require.Equal(t, int64(64<<20), cfg.WhatsAppLinkFilesBytes)
 }
 
 func TestSecureCookiesFollowsPublicURLScheme(t *testing.T) {
