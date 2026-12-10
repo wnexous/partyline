@@ -28,6 +28,9 @@ const (
 var envelopes = []string{
 	"ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "viewOnceMessageV2Extension",
 	"documentWithCaptionMessage", "editedMessage", "associatedChildMessage",
+	// An audio sticker: a short audio sent from the sticker tray, delivered as the audio it holds and
+	// named as a sticker (audioStickerNote).
+	"audioStickerMessage",
 }
 
 // The types of association (messageContextInfo.messageAssociation.associationType) a message states
@@ -220,6 +223,9 @@ func content(p *Parsed, root map[string]json.RawMessage) bool {
 		return true
 	}
 	if media(p, msg, inline) {
+		if wrap.audioSticker {
+			in.Text = strings.TrimSpace(audioStickerNote + " " + in.Text)
+		}
 		return true
 	}
 	if node := obj(msg["reactionMessage"]); node != nil {
@@ -308,6 +314,8 @@ type wrapping struct {
 	assoc int
 	// parent is the platform id of the message the association attaches this one to, when it says.
 	parent string
+	// audioSticker tells that one of the envelopes was an audioStickerMessage.
+	audioSticker bool
 }
 
 // contactsText is the text of a message that shares contacts (CID-30): who they are and the numbers
@@ -356,6 +364,7 @@ func unwrap(msg map[string]json.RawMessage) (map[string]json.RawMessage, wrappin
 				if m := obj(node["message"]); m != nil {
 					inner = m
 					w.child = w.child || env == "associatedChildMessage"
+					w.audioSticker = w.audioSticker || env == "audioStickerMessage"
 					break
 				}
 			}
@@ -629,6 +638,9 @@ func num(raw json.RawMessage) int64 {
 
 // hdCopyNote starts the text of the better copy of a photo or video already delivered (HD-01).
 const hdCopyNote = "(original-quality copy of an earlier message)"
+
+// audioStickerNote starts the text of an audio sticker, delivered as the audio it holds.
+const audioStickerNote = "(audio sticker)"
 
 // media fills kind, caption and the file of a photo, video, audio, document or sticker message; it reports
 // false when msg holds none.

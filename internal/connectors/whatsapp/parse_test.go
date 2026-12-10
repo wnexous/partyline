@@ -476,3 +476,18 @@ func TestHDCopyIsDeliveredWithItsFile(t *testing.T) {
 	require.Equal(t, "(unsupported message)", p.Inbound.Text)
 	require.Nil(t, p.Media)
 }
+
+// An audio sticker is delivered as the audio it holds, fetched like any other, and named as a sticker.
+func TestParseAudioSticker(t *testing.T) {
+	msg := `{"audioStickerMessage":{"message":{"audioMessage":{"mimetype":"audio/ogg; codecs=opus","fileLength":"5120","seconds":3,"ptt":true}}}}`
+	p := parse(t, frame(t, testInstance, groupInfo("MSG-AS"), msg))
+	require.Equal(t, string(dto.MessageKindAudio), p.Inbound.Kind)
+	require.Equal(t, audioStickerNote, p.Inbound.Text)
+	require.Equal(t, "audio/ogg; codecs=opus", p.Media.Mime)
+	require.Equal(t, int64(5120), p.Media.Size)
+	require.JSONEq(t, `{"audioMessage":{"mimetype":"audio/ogg; codecs=opus","fileLength":"5120","seconds":3,"ptt":true}}`,
+		string(p.Media.Message), "the audio is fetched by its own message")
+
+	plain := parse(t, frame(t, testInstance, groupInfo("MSG-A"), `{"audioMessage":{"mimetype":"audio/ogg"}}`))
+	require.Empty(t, plain.Inbound.Text, "an ordinary audio is no sticker")
+}
