@@ -352,7 +352,8 @@ func truncate(text string) string {
 }
 
 // saveMedia stores each media once in the blob store (CON-11), streamed. Media over the largest file
-// becomes a too_large record without a file; a failed download becomes unavailable.
+// becomes a too_large record without a file; a failed download becomes unavailable, after
+// MediaRetryDelays more attempts when it failed on the way (a timeout, a reset).
 func (p *Pipeline) saveMedia(ctx context.Context, src Source, media []Media) []platform.Attachment {
 	files := make([]platform.Attachment, 0, len(media))
 	limit := p.d.MaxFileBytes
@@ -376,6 +377,16 @@ func (p *Pipeline) saveMedia(ctx context.Context, src Source, media []Media) []p
 			continue
 		}
 		sha, size, err := p.download(ctx, md, limit)
+		for _, wait := range MediaRetryDelays {
+			if !transient(err) || ctx.Err() != nil {
+				break
+			}
+			p.d.Logger.Info("connectors: media download failed, trying again", "connector_id", src.ConnectorID, "err", err, "in", wait)
+			if p.d.Wait(ctx, wait) != nil {
+				break
+			}
+			sha, size, err = p.download(ctx, md, limit)
+		}
 		switch {
 		case errors.Is(err, attachments.ErrTooLarge), errors.Is(err, safehttp.ErrResponseTooLarge), errors.Is(err, ErrMediaTooLarge):
 			f.Status = dto.AttachmentStatusTooLarge // over the limit, or cut off by the client cap

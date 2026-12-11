@@ -878,3 +878,48 @@ func TestInboundMediaOverTheConnectorsLimitIsTooLarge(t *testing.T) {
 	e.emit(m)
 	require.Equal(t, dto.AttachmentStatusTooLarge, e.queued(t)[0].Attachments[0].Status)
 }
+
+// timeoutErr is a network timeout, as a TLS handshake that never finished.
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "net/http: TLS handshake timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return true }
+
+// A media download that fails on the way (a timeout, a gateway answering 502) is tried twice more,
+// after MediaRetryDelays; one the platform refused is not; one that keeps failing is unavailable.
+func TestInboundMediaRetriesFailuresOnTheWay(t *testing.T) {
+	e := newInboundEnv(t)
+	e.patch(t, dto.UpdateConnectorRequest{GroupsMentionsOnly: ptr(false)})
+	var waits []time.Duration
+	pipeline := connectors.NewPipeline(connectors.PipelineDeps{
+		Store: e.env.App.Store, Bus: e.env.App.Bus, Blobs: e.env.App.Blobs, Identities: e.env.App.Identities, Queue: e.env.App.Platform,
+		MaxFileBytes: 1 << 20, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Wait: func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil },
+	})
+	failing := func(calls *int, fails int, err error, data []byte) func(context.Context) (io.ReadCloser, error) {
+		return func(context.Context) (io.ReadCloser, error) {
+			*calls++
+			if *calls <= fails {
+				return nil, fmt.Errorf("POST /message/downloadmedia: %w", err)
+			}
+			return io.NopCloser(bytes.NewReader(data)), nil
+		}
+	}
+	var flaky, gateway, refused, down int
+	m := text(groupID, "M5", "videos")
+	m.Kind = "video"
+	m.Media = []connectors.Media{
+		{Name: "flaky.mov", Open: failing(&flaky, 2, timeoutErr{}, []byte("a video"))},
+		{Name: "gateway.mov", Open: failing(&gateway, 1, fmt.Errorf("status 502: %w", connectors.ErrTemporary), []byte("another"))},
+		{Name: "refused.mov", Open: failing(&refused, 9, fmt.Errorf("status 404"), nil)},
+		{Name: "down.mov", Open: failing(&down, 9, timeoutErr{}, nil)},
+	}
+	pipeline.Handle(context.Background(), e.source(), m)
+	atts := e.queued(t)[0].Attachments
+	require.Equal(t, []dto.AttachmentStatus{dto.AttachmentStatusStored, dto.AttachmentStatusStored, dto.AttachmentStatusUnavailable, dto.AttachmentStatusUnavailable},
+		[]dto.AttachmentStatus{atts[0].Status, atts[1].Status, atts[2].Status, atts[3].Status})
+	require.Equal(t, []int{3, 2, 1, 3}, []int{flaky, gateway, refused, down}, "only failures on the way are tried again, at most twice")
+	d := connectors.MediaRetryDelays
+	require.Equal(t, []time.Duration{d[0], d[1], d[0], d[0], d[1]}, waits)
+}

@@ -41,3 +41,23 @@ func TestDownloadExpiredAttachment(t *testing.T) {
 	require.True(t, strings.Contains(text, string(dto.ErrorCodeAttachmentExpired)), text)
 	require.Contains(t, text, "expired")
 }
+
+// An attachment the platform did not hand over, or one over the size limit, is listed without an id and
+// with the reason, so the AI can ask the sender for another way at once.
+func TestContentOfAttachmentNotDownloaded(t *testing.T) {
+	n := Format(msg(dto.AuthorKindUser, func(m *dto.Message) {
+		m.Text = "the video"
+		m.Attachments = []dto.Attachment{
+			{ID: "att-1", Name: "clip.mov", Mime: "video/quicktime", Size: 150 << 20, Status: dto.AttachmentStatusUnavailable},
+			{ID: "att-2", Name: "huge.mov", Mime: "video/quicktime", Size: 3 << 30, Status: dto.AttachmentStatusTooLarge},
+			{ID: "att-3", Name: "lost.bin", Mime: "application/octet-stream", Status: dto.AttachmentStatusUnavailable},
+		}
+	}))
+	require.Equal(t, "the video\n"+
+		"[attachment not downloaded, the platform did not hand it over: clip.mov, video/quicktime, 150.0 MB]\n"+
+		"[attachment not downloaded, over the size limit: huge.mov, video/quicktime, 3072.0 MB]\n"+
+		"[attachment not downloaded, the platform did not hand it over: lost.bin, application/octet-stream]", n.Content)
+	for _, id := range []string{"att-1", "att-2", "att-3"} {
+		require.NotContains(t, n.Content, id)
+	}
+}
