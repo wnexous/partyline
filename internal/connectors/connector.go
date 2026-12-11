@@ -227,8 +227,9 @@ type Quote struct {
 	FromSelf bool
 }
 
-// Media is an inbound file. Open is called at most once, by the inbound pipeline, and only
-// when the message is routed to a room.
+// Media is an inbound file. Open is called by the inbound pipeline only when the message is routed to a
+// room: once, or again after a download that failed on the way (MediaRetryDelays), so each call starts
+// the download anew.
 type Media struct {
 	Name string
 	Mime string

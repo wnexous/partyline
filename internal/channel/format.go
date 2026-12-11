@@ -5,6 +5,7 @@ package channel
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -162,15 +163,24 @@ func FormatUpdateFor(t dto.AgentFrameType, m dto.AgentMessage, selfID string) No
 
 // contentOf is the content of a notification: the text, then one line per attachment, each followed
 // by the server's transcript of a voice file when there is one (TR-01, TR-04). An attachment the
-// instance's retention deleted is listed without an id, since there is nothing to download (RET-08).
+// instance's retention deleted (RET-08), one over the size limit and one the platform did not hand over
+// are listed without an id and with the reason, since there is nothing to download: the AI can ask the
+// sender for another way at once.
 func contentOf(text string, attachments []dto.Attachment) string {
 	lines := make([]string, 0, 1+2*len(attachments))
 	if text != "" {
 		lines = append(lines, text)
 	}
 	for _, a := range attachments {
-		if a.Status == dto.AttachmentStatusExpired {
+		switch a.Status {
+		case dto.AttachmentStatusExpired:
 			lines = append(lines, "[attachment expired: "+a.Name+", "+a.Mime+"]")
+			continue
+		case dto.AttachmentStatusTooLarge:
+			lines = append(lines, "[attachment not downloaded, over the size limit: "+a.Name+", "+a.Mime+sizeOf(a.Size)+"]")
+			continue
+		case dto.AttachmentStatusUnavailable:
+			lines = append(lines, "[attachment not downloaded, the platform did not hand it over: "+a.Name+", "+a.Mime+sizeOf(a.Size)+"]")
 			continue
 		}
 		lines = append(lines, "[attachment "+a.ID+": "+a.Name+", "+a.Mime+"]")
@@ -179,6 +189,14 @@ func contentOf(text string, attachments []dto.Attachment) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// sizeOf is ", <n> MB" for an attachment of known size, else nothing.
+func sizeOf(n int64) string {
+	if n <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(", %.1f MB", float64(n)/(1<<20))
 }
 
 // PlatformType is the type of the notification, and of the line `partyline listen` prints, of a

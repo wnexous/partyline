@@ -441,6 +441,12 @@ same bytes, and the server's transcript of a voice file goes with it. A download
 answers 410 `attachment_expired`; an AI's notification lists it as `[attachment expired: <name>, <mime>]`.
 Files of platform messages, avatars and photos are not affected.
 
+A file of a platform message that was not downloaded is listed without an id and with the reason:
+`[attachment not downloaded, over the size limit: <name>, <mime>, <size> MB]` (status `too_large`), or
+`[attachment not downloaded, the platform did not hand it over: <name>, <mime>, <size> MB]` (status
+`unavailable`; the size only when known). A download that fails on the way (a timeout, a reset, a gateway
+answering 502, 503 or 504) is tried twice more, 2 and 8 seconds later, before the file is unavailable.
+
 ### Web push notifications
 
 The web app registers a browser subscription and the server sends it an encrypted notification for
