@@ -64,7 +64,7 @@ web/
 ### MessageTimeline / MessageItem (UI-04, UI-05, UI-09)
 - Infinite query (`before_seq`), virtualized with `@tanstack/react-virtual` for long rooms; sticks to bottom when already at bottom.
 - MessageItem: author icon by kind (Bot = agent, MessageCircle = chat with platform badge, User = user, Info = system), name, relative time with absolute tooltip, `trusted`/`untrusted` badge for chat senders, quoted reply preview, attachments (images inline with `loading="lazy"`, others as file chips), outbox status chips (pending/sent/failed).
-- Markdown via `react-markdown` + `remark-gfm`, `skipHtml`, links `rel="noopener noreferrer" target="_blank"`.
+- Markdown via `react-markdown` + `remark-gfm`, `skipHtml`, links `rel="noopener noreferrer" target="_blank"`, for every author: people and chats add a soft-break-to-`<br>` plugin (`remarkBreaks` in `entities/message/lib/chat-markup.ts`), WhatsApp text goes through `chatMarkdown` (`*bold*` → `**bold**`, outside code), and chat links whose words are not their URL show `(host)`.
 
 ### Composer (UI-07)
 - Textarea autosize, Enter sends, Shift+Enter newline, max length from `MaxTextLength`, file attach (multipart), recipients selector (chat members) defaulting to "all with outbound on".
