@@ -6,6 +6,7 @@ import {
   AUTHOR_KIND,
   authorDisplayName,
   authorProfile,
+  chatMarkdown,
   chatTitle,
   chatTrust,
   isAudio,
@@ -31,9 +32,9 @@ import { ReactionToolbar } from "./reaction-bar";
 import { ReactionChips } from "./reaction-chips";
 
 /*
- * One timeline row (UI-05). Message content is data: plain text for people and chats, Markdown
- * without raw HTML for agents (UI-09). Chat senders always carry their trust badge, because that
- * is what tells a human whether agents will act on the text.
+ * One timeline row (UI-05). Message content is data, shown as Markdown without raw HTML (UI-09):
+ * as AIs write it, and with the line breaks kept for people and chats. Chat senders always carry
+ * their trust badge, because that is what tells a human whether agents will act on the text.
  */
 
 const CONTENT_KIND: Partial<Record<Message["kind"], MessageKey>> = {
@@ -334,9 +335,12 @@ export const MessageItem = memo(function MessageItem({
         <div className="text-[0.9375rem] leading-relaxed">
           {deleted ? (
             <DeletedPlaceholder />
-          ) : transcript ? null : message.author_kind === "agent" && message.text ? (
+          ) : transcript ? null : message.text ? (
             <Suspense fallback={<PlainText text={message.text} />}>
-              <LazyMarkdown text={message.text} />
+              <MessageMarkdown
+                message={message}
+                platform={message.chat?.platform ?? chatMember?.connector_kind}
+              />
             </Suspense>
           ) : (
             <MessageText message={message} />
@@ -413,6 +417,16 @@ function DeletedPlaceholder() {
       {t("message.deleted")}
     </p>
   );
+}
+
+/** A message's text as Markdown, read the way its author writes it (UI-09). */
+function MessageMarkdown({ message, platform }: { message: Message; platform?: string }) {
+  const text = message.text ?? "";
+  if (message.author_kind === "agent") return <LazyMarkdown text={text} />;
+  if (message.author_kind === "chat") {
+    return <LazyMarkdown text={chatMarkdown(text, platform)} variant="chat" />;
+  }
+  return <LazyMarkdown text={text} variant="person" />;
 }
 
 function PlainText({ text }: { text: string }) {

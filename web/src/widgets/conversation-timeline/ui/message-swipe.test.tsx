@@ -95,7 +95,7 @@ describe("on a touch device (SWP-01)", () => {
     renderTimeline([ana(1, { text: "see [the notes](https://example.org/notes)" })]);
     await screen.findByText(/see/);
     const link = within(row(1)).queryByRole("link", { name: "the notes" });
-    // Markdown is rendered for AI messages only: a user's text has no link to drag from.
+    expect(link).not.toBeNull();
     if (link) swipe(link, 90);
     expect(onReply).not.toHaveBeenCalled();
   });

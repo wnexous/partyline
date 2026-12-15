@@ -449,7 +449,7 @@ describe("safe rendering (UI-09)", () => {
     mockApi({
       "GET /rooms/r1/messages": page([
         makeMessage({ seq: 1, author_kind: "agent", author_id: "a1", author_name: "bot", text }),
-        makeMessage({ seq: 2, author_kind: "user", text: "**not markdown**" }),
+        makeMessage({ seq: 2, author_kind: "user", text: "**mine**" }),
       ]),
     });
     const { container } = renderTimeline();
@@ -473,7 +473,50 @@ describe("safe rendering (UI-09)", () => {
       "https://example.com/p.png",
     );
 
-    expect(row(2)).toHaveTextContent("**not markdown**");
+    expect((await within(row(2)).findByText("mine")).tagName).toBe("STRONG");
+  });
+
+  it("renders a person's text as Markdown and keeps its line breaks", async () => {
+    mockApi({
+      "GET /rooms/r1/messages": page([
+        makeMessage({
+          seq: 1,
+          author_kind: "user",
+          text: "first line\nsecond _line_\nthird <script>x</script>",
+        }),
+      ]),
+    });
+    const { container } = renderTimeline();
+    await screen.findByTestId("message-1");
+    const em = await within(row(1)).findByText("line");
+    expect(em.tagName).toBe("EM");
+    expect(row(1).querySelectorAll("br")).toHaveLength(2);
+    expect(row(1)).toHaveTextContent("<script>x</script>");
+    expect(container.querySelector("script")).toBeNull();
+  });
+
+  it("reads a WhatsApp chat's formatting and shows where a chat's links go", async () => {
+    const whatsapp = { id: "w1", title: "Ana", kind: "dm" as const, platform: "whatsapp" };
+    mockApi({
+      "GET /rooms/r1/messages": page([
+        chat(1, { chat: whatsapp, text: "*bold* and _it_ and ~gone~\nnext" }),
+        chat(2, { text: "pay at [your bank](https://evil.example/x) or https://ok.example/y" }),
+      ]),
+    });
+    renderTimeline();
+    await screen.findByTestId("message-2");
+    expect((await within(row(1)).findByText("bold")).tagName).toBe("STRONG");
+    expect(within(row(1)).getByText("it").tagName).toBe("EM");
+    expect(within(row(1)).getByText("gone").tagName).toBe("DEL");
+    expect(row(1).querySelectorAll("br")).toHaveLength(1);
+
+    const hidden = await within(row(2)).findByRole("link", { name: /your bank/ });
+    expect(hidden).toHaveTextContent("your bank (evil.example)");
+    expect(hidden.getAttribute("rel")).toContain("nofollow");
+    // A bare URL says where it goes already.
+    expect(within(row(2)).getByRole("link", { name: "https://ok.example/y" })).toHaveTextContent(
+      /^https:\/\/ok\.example\/y$/,
+    );
   });
 });
 

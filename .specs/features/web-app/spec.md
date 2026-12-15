@@ -67,7 +67,7 @@ Users need one place to see and steer everything: who is online, which chats fee
 3. WHILE the live socket is disconnected the app SHALL show a "reconnecting" indicator and, after reconnecting, SHALL refetch the open room's messages after the last seen sequence. (UI-06)
 4. WHERE the user has `post` the app SHALL show the composer; otherwise it SHALL show a read-only notice. (UI-07)
 5. WHEN a room is paused by the loop guard THEN the app SHALL show a banner with a "resume agents" button for managers. (UI-08)
-6. The app SHALL render agent message text as Markdown without raw HTML. (UI-09)
+6. The app SHALL render message text as Markdown without raw HTML: an agent's as written; a person's and a chat's with each line break kept, a WhatsApp chat's `*bold*` read as bold, and a link in a chat's text showing its host when its words are not its URL. (UI-09)
 7. WHEN a conversation opens THEN its timeline SHALL show the newest message, whichever conversation or page it came from and whatever the one before it was scrolled to, and the older pages loaded as the reader scrolls up SHALL keep what is being read in place. (UI-26)
 
 **Independent Test**: Two tabs, post in one, appears in the other in under 1 second.

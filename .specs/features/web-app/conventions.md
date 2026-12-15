@@ -56,7 +56,7 @@ Binding for every later web task.
 - Message trust in the web app: dto.Message has no `trusted` flag. Chat messages show `untrusted` when `author_user_id` is empty, `trusted` when it is the viewer, `verified` when it is another user (only that user's agents trust it).
 - Composer recipients are chat ids (`RoomMember.member_id` of chat members), never `RoomMember.id`; anything else is a 422 on `recipients`. None picked = omit `recipients` (server sends to chats with outbound on).
 - Attachments render inline only for png/jpeg/gif/webp (what the server serves inline); SVG and everything else is a download link.
-- Agent Markdown: react-markdown without rehype-raw (raw HTML shows as text), default URL transform, links open in a new tab with `noopener noreferrer nofollow`, images become links.
+- Message Markdown (agents, people and chats; people and chats keep line breaks, chat links show their host): react-markdown without rehype-raw (raw HTML shows as text), default URL transform, links open in a new tab with `noopener noreferrer nofollow`, images become links.
 - DTO gaps for the backend: `Message` has no viewer-relative trust flag (derived as above). (`Room.member_count`
   landed; the rooms list shows it since Phase 6.)
 - `make check` needs `sqlc` and `tygo` on PATH; without them run `make check SQLC="go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1" TYGO="go run github.com/gzuidhof/tygo@v0.2.21"`.
