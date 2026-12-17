@@ -64,6 +64,9 @@ type Config struct {
 	TranscribeURL string
 	// TranscribeModel is the model asked of that service (PARTYLINE_TRANSCRIBE_MODEL).
 	TranscribeModel string
+	// TranscribeAPIKey is sent to that service as "Authorization: Bearer <key>"
+	// (PARTYLINE_TRANSCRIBE_API_KEY), for a hosted one such as Groq or OpenAI; empty sends none (TR-12).
+	TranscribeAPIKey string
 	// AttachmentRetentionDays is the default of the instance setting that deletes room attachments
 	// older than this many days (PARTYLINE_ATTACHMENT_RETENTION_DAYS, RET-01); 0 keeps them forever.
 	// An instance admin's value, when set, applies instead.
@@ -172,6 +175,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		cfg.TranscribeURL = raw
 	}
 	cfg.TranscribeModel = get("PARTYLINE_TRANSCRIBE_MODEL", transcribe.DefaultModel)
+	cfg.TranscribeAPIKey = strings.TrimSpace(get("PARTYLINE_TRANSCRIBE_API_KEY", ""))
 
 	for _, item := range strings.Split(get("PARTYLINE_TRUSTED_PROXIES", ""), ",") {
 		item = strings.TrimSpace(item)

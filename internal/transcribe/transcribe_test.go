@@ -29,6 +29,7 @@ const wait = 5 * time.Second
 // request is what the fake service received in one call.
 type request struct {
 	model, format, filename, mime string
+	auth                          string
 	audio                         []byte
 }
 
@@ -58,7 +59,7 @@ func (f *fakeService) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	var got request
+	got := request{auth: r.Header.Get("Authorization")}
 	if err := r.ParseMultipartForm(64 << 20); err == nil {
 		got.model, got.format = r.FormValue("model"), r.FormValue("response_format")
 		if file, h, err := r.FormFile("file"); err == nil {
@@ -240,6 +241,7 @@ func TestAVoiceMessageReachesTheAIOnceWithTheServerTranscript(t *testing.T) {
 	require.Equal(t, "voice-message-2026-10-24-140509.webm", calls[0].filename)
 	require.Equal(t, "audio/webm; codecs=opus", calls[0].mime)
 	require.Equal(t, audio, calls[0].audio)
+	require.Empty(t, calls[0].auth, "TR-12: no key configured, no Authorization header")
 
 	m := f.stored(t, f.room.ID, posted.ID)
 	require.Equal(t, dto.TranscriptStateDone, m.Attachments[0].TranscriptState)
@@ -613,4 +615,25 @@ func TestAHungServiceTimesOut(t *testing.T) {
 		return f.stored(t, f.room.ID, voice.ID).Attachments[0].TranscriptState == dto.TranscriptStateFailed
 	}, wait, 20*time.Millisecond)
 	require.Len(t, f.svc.calls(), transcribe.Attempts)
+}
+
+// TR-12: with PARTYLINE_TRANSCRIBE_API_KEY set, every request carries it as a Bearer token, as a hosted
+// OpenAI-compatible service (Groq, OpenAI) wants it.
+func TestTheAPIKeyGoesAsABearerToken(t *testing.T) {
+	svc := newFakeService(t)
+	env := testkit.New(t,
+		testkit.WithEnv(map[string]string{
+			"PARTYLINE_TRANSCRIBE_URL":     svc.srv.URL,
+			"PARTYLINE_TRANSCRIBE_API_KEY": "gsk_test_key",
+		}),
+		testkit.WithTranscribeWait(func(context.Context, time.Duration) error { return nil }),
+	)
+	f := newRoomOn(t, env, svc)
+
+	f.postVoice(t, f.room.ID, "", audio)
+	got := f.ai.Message(wait)
+	require.Equal(t, "hello from the voice note", got.Message.Attachments[0].Transcript)
+	calls := f.svc.calls()
+	require.Len(t, calls, 1)
+	require.Equal(t, "Bearer gsk_test_key", calls[0].auth)
 }

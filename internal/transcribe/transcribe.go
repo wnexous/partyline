@@ -91,6 +91,9 @@ type Deps struct {
 	URL string
 	// Model defaults to DefaultModel.
 	Model string
+	// APIKey, when set, goes with every request as "Authorization: Bearer <key>" (TR-12). It is never
+	// logged.
+	APIKey string
 	// Client defaults to a plain client with RequestTimeout: the URL is the operator's.
 	Client *http.Client
 	Logger *slog.Logger
@@ -380,6 +383,9 @@ func (w *Worker) transcribe(ctx context.Context, j job) (string, error) {
 	}
 	req.ContentLength = size
 	req.Header.Set("Content-Type", contentType)
+	if w.d.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+w.d.APIKey)
+	}
 	resp, err := w.d.Client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("request: %w", err) // transient
