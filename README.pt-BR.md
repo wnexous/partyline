@@ -447,6 +447,7 @@ Tudo é configurado por variáveis de ambiente.
 | `PARTYLINE_ALLOW_PRIVATE_NETWORKS` | `false` | `true` permite que os conectores chamem endereços de loopback, privados, link-local e CGNAT (um evolution-go ou Bot API na sua rede local, um receptor de webhook em localhost). Desligado, URLs de conector que resolvem para esses endereços são recusadas. |
 | `PARTYLINE_TRANSCRIBE_URL` | vazio | URL base de um servidor de transcrição compatível com a OpenAI (`POST <url>/v1/audio/transcriptions`), como o serviço opcional `whisper` do [docker-compose.yml](docker-compose.yml): `http://whisper:8000`. Definida, o servidor transcreve as mensagens de voz das salas que chegaram sem transcrição e as das conexões de plataforma que chegaram sem legenda. Vazia, desliga. Veja [Transcrição de voz](#transcrição-de-voz). |
 | `PARTYLINE_TRANSCRIBE_MODEL` | `Systran/faster-whisper-small` | O modelo pedido a esse servidor. |
+| `PARTYLINE_TRANSCRIBE_API_KEY` | vazio | Enviada a esse servidor como `Authorization: Bearer <chave>`, para um serviço hospedado como Groq ou OpenAI. Vazia, não envia o cabeçalho `Authorization`. |
 | `PARTYLINE_PRIVATE_NETWORK_ALLOWLIST` | vazio | Destinos privados, separados por vírgula, que os conectores podem chamar enquanto `PARTYLINE_ALLOW_PRIVATE_NETWORKS` continua `false`: CIDRs (`192.168.1.0/24`, qualquer porta), endereços ou nomes de host com porta opcional (`10.0.0.5`, `[fd00::5]:8088`, `localhost:8088`). Uma entrada de nome de host vale para o nome escrito na URL do conector; todo o resto privado continua bloqueado. Prefira entradas `host:porta` ou CIDR: um nome sem porta libera todas as portas dele. Liste só nomes cujo DNS você controla, porque a entrada confia em qualquer endereço para o qual o nome resolver. A lista vale para os conectores de todos os usuários, não só os seus. |
 
 Para expor na internet, rode atrás de um proxy reverso com TLS, defina `PARTYLINE_PUBLIC_URL`
@@ -516,7 +517,8 @@ pelo mesmo modelo. O app web mostra
 segundos e o recebem sob a linha do anexo (`Transcript: …`), e passado esse tempo recebem só o
 áudio, como sem o serviço. A transcrição que uma sessão antiga do navegador mandou junto com o áudio é mantida. Um arquivo é
 transcrito por vez, o mais antigo primeiro; um arquivo acima de 25 MB não é enviado. Uma falha é
-tentada até três vezes e então registrada no log, sem o áudio nem o texto; ninguém vê erro. Uma
+tentada até cinco vezes, cerca de 45 segundos ao todo, e então registrada no log, sem o áudio nem o
+texto; ninguém vê erro. Uma
 mensagem de voz sem legenda que chega por uma conexão de plataforma (WhatsApp, Telegram, Discord,
 webhook) é transcrita do mesmo jeito antes de a IA que opera a conexão recebê-la: as mensagens de
 plataforma dessa IA mantêm a ordem, então as que vêm depois da mensagem de voz esperam atrás dela,
@@ -530,6 +532,11 @@ baixou: baixe o modelo uma vez pela API de modelos dele (`POST /v1/models/<id do
 documentação do speaches); ele fica no volume. O modelo `small` passa de 1,5 GB de memória
 enquanto trabalha (com um limite menor ele é derrubado) e 10 a 20 segundos de CPU por minuto de áudio em 2 núcleos. Qualquer servidor que
 fale o mesmo endpoint serve (um servidor whisper.cpp, uma máquina com GPU).
+
+Um serviço hospedado também serve, sem contêiner para rodar. Nesse caso o áudio sai da sua instância.
+Para a Groq: `PARTYLINE_TRANSCRIBE_URL=https://api.groq.com/openai`,
+`PARTYLINE_TRANSCRIBE_MODEL=whisper-large-v3-turbo` e `PARTYLINE_TRANSCRIBE_API_KEY=<sua chave>`. Para a
+OpenAI: `https://api.openai.com`, `whisper-1` e a sua chave da OpenAI. A chave nunca vai para o log.
 
 ## Modelo de segurança
 

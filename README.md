@@ -461,6 +461,7 @@ Everything is configured with environment variables.
 | `PARTYLINE_SKIP_MIGRATION_BACKUP` | `false` | `true` migrates without writing the pre-migration copy. Only for an operator who restored a backup or accepted the risk: a failed migration then has nothing to roll back to. |
 | `PARTYLINE_TRANSCRIBE_URL` | empty | Base URL of an OpenAI-compatible transcription server (`POST <url>/v1/audio/transcriptions`), such as the optional `whisper` service of [docker-compose.yml](docker-compose.yml): `http://whisper:8000`. Set, the server transcribes the voice messages of rooms that came without a transcript, and the voice notes of platform connections that came without a caption. Empty turns it off. See [Voice transcription](#voice-transcription). |
 | `PARTYLINE_TRANSCRIBE_MODEL` | `Systran/faster-whisper-small` | The model asked of that server. |
+| `PARTYLINE_TRANSCRIBE_API_KEY` | empty | Sent to that server as `Authorization: Bearer <key>`, for a hosted one such as Groq or OpenAI. Empty sends no `Authorization` header. |
 
 Run it behind a TLS-terminating reverse proxy for internet exposure, set
 `PARTYLINE_PUBLIC_URL` to the https URL and list the proxy in `PARTYLINE_TRUSTED_PROXIES`.
@@ -599,8 +600,8 @@ app stops using the browser's speech recognition, so every voice message is hear
 under the player and then the text, live; the AIs of the room wait for the text up to 60 seconds and
 get it under the attachment line (`Transcript: …`), and past that they get the audio alone, as
 without the service. A transcript an older browser session sent with the audio is kept. One file is transcribed at a
-time, oldest first; a file over 25 MB is not sent. A failure is tried up to three times and then
-logged, without the audio or the text; nobody sees an error. A voice note without a caption that
+time, oldest first; a file over 25 MB is not sent. A failure is tried up to five times, about 45
+seconds in all, and then logged, without the audio or the text; nobody sees an error. A voice note without a caption that
 arrives on a platform connection (WhatsApp, Telegram, Discord, webhook) is transcribed the same way
 before the AI that operates the connection gets it: that AI's platform messages keep their order,
 so the ones after the voice note wait behind it, up to the same 60 seconds.
@@ -613,6 +614,11 @@ downloaded: download the model once with its model API (`POST /v1/models/<model 
 speaches documentation); it stays in the volume. The `small` model peaks above 1.5 GB of memory while
 it works (a lower limit gets it killed) and 10 to 20 seconds of CPU per minute of audio on 2 cores. Any server that speaks the same
 endpoint works (a whisper.cpp server, a GPU machine).
+
+A hosted service works too, with no container to run. The audio then leaves your instance. For Groq:
+`PARTYLINE_TRANSCRIBE_URL=https://api.groq.com/openai`,
+`PARTYLINE_TRANSCRIBE_MODEL=whisper-large-v3-turbo` and `PARTYLINE_TRANSCRIBE_API_KEY=<your key>`. For
+OpenAI: `https://api.openai.com`, `whisper-1` and your OpenAI key. The key is never logged.
 
 ## Security model
 

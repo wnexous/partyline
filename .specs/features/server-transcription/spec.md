@@ -49,6 +49,10 @@ every browser, phone and connection gets the same text, and the audio never leav
    12 and 24 seconds (5 attempts, about 45 seconds), so a speech service that restarts comes back
    inside the 60-second hold of TR-03. (TR-11; 2026-11-18: the service crashed out of memory and the
    3 attempts over 6 seconds all failed while it restarted.)
+12. WHERE `PARTYLINE_TRANSCRIBE_API_KEY` is set the server SHALL send it with every transcription
+   request as `Authorization: Bearer <key>`, and SHALL NOT log it; unset, no `Authorization` header is
+   sent. (TR-12; 2026-12-17: prod moved to Groq, whose API takes a Bearer key, through a proxy that
+   only added the header.)
 
 ## Design
 - **Engine:** an OpenAI-compatible transcription server running as a second container:

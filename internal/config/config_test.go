@@ -62,6 +62,7 @@ func TestLoadOverrides(t *testing.T) {
 		"PARTYLINE_MIGRATION_BACKUPS_KEEP":    "12",
 		"PARTYLINE_TRANSCRIBE_URL":            "http://whisper:8000",
 		"PARTYLINE_TRANSCRIBE_MODEL":          "Systran/faster-whisper-medium",
+		"PARTYLINE_TRANSCRIBE_API_KEY":        " gsk_abc ",
 		"PARTYLINE_ATTACHMENT_RETENTION_DAYS": "30",
 	}))
 	require.NoError(t, err)
@@ -88,6 +89,7 @@ func TestLoadOverrides(t *testing.T) {
 	require.Equal(t, 12, cfg.MigrationBackupsKeep)
 	require.Equal(t, "http://whisper:8000", cfg.TranscribeURL)
 	require.Equal(t, "Systran/faster-whisper-medium", cfg.TranscribeModel)
+	require.Equal(t, "gsk_abc", cfg.TranscribeAPIKey, "TR-12: trimmed, as pasted keys often end in a newline")
 	require.Equal(t, 30, cfg.AttachmentRetentionDays)
 }
 

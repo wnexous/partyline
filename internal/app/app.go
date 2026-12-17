@@ -385,7 +385,7 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 	}
 	if cfg.TranscribeURL != "" {
 		a.transcriber = transcribe.New(transcribe.Deps{
-			Store: st, Blobs: blobs, Bus: bus, URL: cfg.TranscribeURL, Model: cfg.TranscribeModel,
+			Store: st, Blobs: blobs, Bus: bus, URL: cfg.TranscribeURL, Model: cfg.TranscribeModel, APIKey: cfg.TranscribeAPIKey,
 			Logger: opts.Logger, Now: opts.Now, Wait: opts.TranscribeWait,
 		})
 	}
