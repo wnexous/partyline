@@ -95,6 +95,7 @@ Rooms need external chats as members: WhatsApp groups (through an evolution-go s
 4. WHEN sending a file THEN the connector SHALL call `POST /send/media` with base64 content and the right type (image, video, audio, document). (WA-04)
 5. WHEN chats are refreshed THEN the connector SHALL list groups via `GET /group/list` for each allowed instance. (WA-05)
 6. WHILE the connector runs it SHALL read whether its instance's number is connected from `GET /instance/all`: when it starts (which is whenever its WebSocket reconnects) and every 60 seconds. WHEN evolution-go reports the number as not connected (reconnecting, closed, logged out) THEN the connector SHALL report the status `error` with the detail `the WhatsApp number is not connected; reconnect it in evolution-go`, or, when evolution-go gives the instance's `disconnect_reason`, `the WhatsApp number is not connected (Reconnecting); reconnect it in evolution-go` (CID-28), keep its WebSocket and deliver what arrives, and SHALL report `connected` again as soon as the number is. An instance that does not say whether it is connected counts as connected. IF a check fails THEN `Run` SHALL end with its error, as a failed check at start does (CON-06). (WA-06)
+7. The connector SHALL name its broadcast WebSocket after the connection (`client=partyline:<connector id>`), so that an evolution-go that keeps a queue per named client sends again, when the socket is back, what the connection missed while it reconnected and what it wrote in the last minutes to a socket that died without a word; the pipeline drops what it already had by message id. (WA-07; 2026-12-17: a lossy route to Cloudflare dropped the socket 6–7 times an hour, and the events of each gap went to another client and were lost.)
 
 **Independent Test**: Fake evolution-go (WebSocket + REST) in tests.
 
@@ -205,6 +206,7 @@ Rooms need external chats as members: WhatsApp groups (through an evolution-go s
 | WA-04 | P1: WhatsApp | Tasks | Verified |
 | WA-05 | P1: WhatsApp | Tasks | Verified |
 | WA-06 | P1: WhatsApp | Fix | Verified |
+| WA-07 | P1: WhatsApp | Fix | Verified |
 | TG-01 | P1: Telegram | Tasks | Verified |
 | TG-02 | P1: Telegram | Execute (T21) | Verified |
 | TG-03 | P1: Telegram | Tasks | Verified |
