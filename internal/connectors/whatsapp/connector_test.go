@@ -50,6 +50,7 @@ type fakeEvolution struct {
 	requests []request
 	wsUA     string
 	wsToken  string
+	wsClient string
 	wsDials  int // WebSocket handshakes received, accepted or not
 	sendErr  int // status for /send/* and /message/* (downloads aside) when not zero
 	listErr  int // status for GET /instance/all when not zero
@@ -151,7 +152,7 @@ func newFakeEvolution(t *testing.T) *fakeEvolution {
 	}))
 	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		f.wsUA, f.wsToken = r.Header.Get("User-Agent"), r.URL.Query().Get("token")
+		f.wsUA, f.wsToken, f.wsClient = r.Header.Get("User-Agent"), r.URL.Query().Get("token"), r.URL.Query().Get("client")
 		f.wsDials++
 		f.mu.Unlock()
 		if r.URL.Query().Get("token") != globalKey || r.URL.Query().Has("instanceId") {
@@ -340,6 +341,7 @@ func TestRunDeliversMessagesOfItsInstance(t *testing.T) {
 	f.mu.Lock()
 	require.Equal(t, userAgent, f.wsUA, "the WebSocket handshake carries partyline/<version>")
 	require.Equal(t, globalKey, f.wsToken)
+	require.Equal(t, "partyline:c1", f.wsClient, "WA-07: the socket is named after the connection")
 	f.mu.Unlock()
 	require.Equal(t, userAgent, f.next("/instance/all").UserAgent, "REST calls carry partyline/<version>")
 

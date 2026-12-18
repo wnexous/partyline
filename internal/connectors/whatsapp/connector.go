@@ -105,6 +105,7 @@ type Connector struct {
 	apiKey    string
 	instance  string // the single evolution-go instance of this connection; empty when the config names zero or several
 	userAgent string
+	id        string // the connection's id, its name on the broadcast WebSocket
 	log       *slog.Logger
 	client    *http.Client                              // REST calls (JSON)
 	downloads *http.Client                              // /message/downloadmedia: JSON carrying base64 media, streamed (LF-04)
@@ -214,7 +215,7 @@ func build(cfg connectors.Config, d connectors.Deps, maxFile, linkAbove int64) (
 		log = slog.Default()
 	}
 	return &Connector{
-		base: base, apiKey: cfg.String("api_key"), instance: instance, userAgent: d.UserAgent, log: log,
+		base: base, apiKey: cfg.String("api_key"), instance: instance, userAgent: d.UserAgent, id: d.ID, log: log,
 		// Media stream to disk up to the largest file; the stall watch of each transfer bounds its time,
 		// not a client timeout, which would cut a large file that is still arriving (LF-04).
 		client: d.JSONClient(requestTimeout), downloads: d.HTTPClient(0, mediaEnvelope(min(d.FileLimit(), maxFile))),
@@ -1020,7 +1021,11 @@ func decodeReason(err error) string {
 	return "not the expected JSON"
 }
 
-// wsURL is the broadcast WebSocket URL: no instanceId, the global key as token.
+// wsURL is the broadcast WebSocket URL: no instanceId, the global key as token, and the connection's
+// name as client (WA-07). An evolution-go that knows the name keeps what this connection misses while it
+// reconnects, and what it wrote in the last minutes to a socket that died without a word, and sends it
+// again when the connection is back; the pipeline drops what it already had (by message id). Another
+// evolution-go ignores the parameter.
 func (c *Connector) wsURL() string {
 	u := *c.base
 	if u.Scheme == "https" {
@@ -1029,7 +1034,11 @@ func (c *Connector) wsURL() string {
 		u.Scheme = "ws"
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/ws"
-	u.RawQuery = url.Values{"token": {c.apiKey}}.Encode()
+	q := url.Values{"token": {c.apiKey}}
+	if c.id != "" {
+		q.Set("client", "partyline:"+c.id)
+	}
+	u.RawQuery = q.Encode()
 	return u.String()
 }
 
